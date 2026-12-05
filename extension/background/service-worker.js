@@ -6,7 +6,10 @@
  * extension context before handlers execute.
  */
 
-import { createHistorySynchronization } from "./history-synchronization.js";
+import {
+  createHistorySynchronization,
+  DEFERRED_YOUTUBE_HISTORY_ALARM,
+} from "./history-synchronization.js";
 import {
   BLOCKED_VIDEOS_KEY,
   notifyBlockedVideosChanged,
@@ -172,9 +175,17 @@ function registerAlarmHandlers() {
     await durationStorage.readCache();
   });
 
-  alarmManager.registerHandler("synchronize", async () => {
-    await withWatchmarkerRefresh(() => historySynchronization.periodic());
+  alarmManager.registerHandler("synchronize", async (alarm) => {
+    await withWatchmarkerRefresh(() => historySynchronization.periodic(alarm));
   });
+  alarmManager.registerHandler(
+    DEFERRED_YOUTUBE_HISTORY_ALARM,
+    async (alarm) => {
+      await withWatchmarkerRefresh(() =>
+        historySynchronization.deferred(alarm),
+      );
+    },
+  );
 
   alarmManager.registerHandler(HISTORY_SYNC_ALARM, async () => {
     await ensureServiceWorkerReady();
@@ -253,6 +264,7 @@ async function ensureServiceWorkerReady() {
 const historySynchronization = createHistorySynchronization({
   ready: ensureServiceWorkerReady,
   storage: chrome.storage.sync,
+  alarms: chrome.alarms,
   youtube: Youtube,
   history: History,
   // Download first so another device's own events win over a recovered copy.
