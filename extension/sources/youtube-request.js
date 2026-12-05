@@ -6,8 +6,51 @@ import {
 } from "./youtube-auth.js";
 
 const RULE_ID = 1;
+const REQUEST_TIMEOUT_MS = 25_000;
+const MAX_ATTEMPTS = 3;
 let preparedApi;
 let preparation;
+
+async function fetchYouTubeSource(url, label, readBody, { signal, ...init }) {
+  for (let attempt = 1; ; attempt++) {
+    signal?.throwIfAborted();
+    // Keep each request below Chrome's 30-second service worker fetch limit.
+    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    try {
+      const response = await fetch(url, {
+        ...init,
+        credentials: "include",
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      if (!response.ok) throw new Error(`${label} HTTP ${response.status}`);
+      return await readBody(response);
+    } catch (error) {
+      signal?.throwIfAborted();
+      const timedOut = timeout.aborted;
+      if (!timedOut && !(error instanceof TypeError)) throw error;
+      if (attempt === MAX_ATTEMPTS) {
+        const reason = timedOut ? "timed out" : "network error";
+        throw new Error(
+          `${label} could not be loaded after ${attempt} attempts (${reason}).`,
+          { cause: error },
+        );
+      }
+    }
+    const delay = AbortSignal.timeout(attempt * 1000);
+    const wake = signal ? AbortSignal.any([signal, delay]) : delay;
+    if (!wake.aborted) {
+      await new Promise((resolve) =>
+        wake.addEventListener("abort", resolve, { once: true }),
+      );
+    }
+  }
+}
+
+export function requestYouTubePage(url, label, signal) {
+  return fetchYouTubeSource(url, `${label} first page`, (page) => page.text(), {
+    signal,
+  });
+}
 
 // Fetch cannot set Origin/Referer itself. Match the browser's request headers
 // to the origin used by SAPISIDHASH and YouTube's web API key restrictions.
@@ -54,7 +97,7 @@ export async function requestYouTubeApi(
   endpoint,
   config,
   payload,
-  { signal } = {},
+  { signal, label = "YouTube" } = {},
 ) {
   signal?.throwIfAborted();
   if (!Object.values(YOUTUBE.API.ENDPOINTS).includes(endpoint)) {
@@ -79,17 +122,14 @@ export async function requestYouTubeApi(
     headers["X-Goog-PageId"] = config.delegatedSessionId;
   if (config.context?.client?.visitorData)
     headers["X-Goog-Visitor-Id"] = config.context.client.visitorData;
-  signal?.throwIfAborted();
-  return fetch(
+  return fetchYouTubeSource(
     `${YOUTUBE.API.BASE}${endpoint}?key=${encodeURIComponent(config.apiKey)}&prettyPrint=false`,
+    `${label} continuation`,
+    (page) => page.json(),
     {
       method: "POST",
       headers,
-      credentials: "include",
-      signal: AbortSignal.any([
-        AbortSignal.timeout(25_000),
-        ...(signal ? [signal] : []),
-      ]),
+      signal,
       body: JSON.stringify({ ...payload, context: config.context }),
     },
   );

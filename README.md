@@ -6,7 +6,7 @@ YouTube keeps track of your watch history and automatically marks videos that yo
 
 ## Installation
 
-Download `youtube-watchmarker-1.3.4.zip` from the
+Download `youtube-watchmarker-1.4.0.zip` from the
 [latest GitHub release](https://github.com/widike/youtube-watchmarker/releases/latest),
 extract it, and select the extracted folder using **Load unpacked** at
 `chrome://extensions` in Chrome 126 or newer. You can also load the repository
@@ -35,7 +35,10 @@ upgrade requirements.
 - **Watch Badge**: Display "WATCHED" badge on marked videos
 - **Watch Date**: Show the date when video was watched in the badge
 - **Hide Progress Bar**: Hide YouTube's default progress bars on watched videos
-- **Video Blocking**: Enable **Preferences → Appearance → Allow hiding unwanted videos** to add an X beside AI Summary on YouTube cards. Videos disappear without sending YouTube feedback or marking them watched. Blocks and unblocks sync through your existing Supabase device connection, with offline retries. Manage the list in Preferences; turning the setting off preserves it. Apply the current **Connection → Copy setup SQL** on existing projects to add block-list sync support.
+- **Video Blocking**: Enable **YouTube Tweaks → Allow hiding unwanted videos** to add an X beside AI Summary on YouTube cards. Videos disappear without sending YouTube feedback or marking them watched. Blocks and unblocks sync through your existing Supabase device connection, with offline retries. Manage the list in YouTube Tweaks. Turning the setting off preserves the list. Apply the current **Connection → Copy setup SQL** on existing projects to add block-list sync support.
+- **YouTube Tweaks**: Choose preferred video quality and original audio, adjust theater height and grid density, stop Shorts looping, and filter Home and Subscriptions.
+- **Anti-clickbait titles**: YouTube Tweaks can show community-written [DeArrow](https://dearrow.ajay.app/) titles on YouTube. When there is no replacement, YouTube's title remains visible.
+- **SponsorBlock**: Skip selected segments automatically, offer a manual skip button, and show community chapters, highlights, and adjusted duration.
 
 ### Watch Detection Methods
 
@@ -201,7 +204,7 @@ No new service, permissions, or chart library is required.
 Run `npm ci` to install development dependencies and `npm run build` to
 regenerate the bundled dependencies, copy the SQL migrations needed by the
 settings UI, and validate extension imports and assets. Load `extension/` in
-Chrome. Run `npm run package` to create `dist/youtube-watchmarker-1.3.4.zip`;
+Chrome. Run `npm run package` to create `dist/youtube-watchmarker-1.4.0.zip`;
 the archive contains only the installable extension and its licenses.
 
 Use `npm test`, `npm run lint`, and `npm run format:check` for local checks.
@@ -424,6 +427,20 @@ access, expired and consumed codes, and repeat setup in a disposable database.
 - **No Analytics**: The extension has no analytics or telemetry. Optional sync
   sends history to your Supabase project; visible thumbnails request images from
   YouTube's image CDN.
+- **Blocked Video Details**: Opening the blocked list in YouTube Tweaks looks
+  up channel names and missing titles on YouTube. These requests send the
+  blocked video IDs without YouTube cookies.
+- **Automatic Segment Skipping**: SponsorBlock is active by default. It looks up
+  segments for the video playing on YouTube from
+  [SponsorBlock](https://sponsor.ajay.app/) under the
+  [CC BY-NC-SA 4.0 data license](https://github.com/ajayyy/SponsorBlock/wiki/Database-and-API-License).
+  It sends the first four characters of a video ID's SHA-256 hash and the
+  selected categories. The lookup excludes cookies, the full video ID, and
+  your Watchmarker history.
+- **DeArrow Titles**: Enabled by default, this setting sends four-character
+  video ID hash prefixes for visible YouTube cards to the
+  [read-only DeArrow mirror](https://wiki.sponsor.ajay.app/w/API_Docs).
+  Community titles use the [CC BY-NC-SA 4.0 data license](https://github.com/ajayyy/SponsorBlock/wiki/Database-and-API-License).
 - **Local-First**: Primary storage is local IndexedDB
 - **User Control**: Complete control over sync settings and data sharing
 - **Optional Cloud**: Supabase integration is entirely optional

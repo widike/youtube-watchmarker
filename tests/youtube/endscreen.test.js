@@ -124,6 +124,7 @@ test(
       await command("Page.bringToFront");
       const files = [
         "shared/video-identity.js",
+        "shared/playback-preferences.js",
         "youtube/core.js",
         "youtube/settings-runtime.js",
         "youtube/rendering.js",

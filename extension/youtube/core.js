@@ -115,6 +115,19 @@
     return parseVideoIdFromUrl(window.location.href);
   }
 
+  function isMainPlayer(player) {
+    if (player?.tagName !== "VIDEO") return false;
+    if (player.closest(".ad-showing, .ad-interrupting, #inline-preview-player"))
+      return false;
+    const short = player.closest("ytd-reel-video-renderer");
+    if (short && !short.hasAttribute("is-active")) return false;
+    return Boolean(
+      player.closest(
+        "#movie_player, #shorts-player, ytd-reel-video-renderer[is-active], ytm-player",
+      ),
+    );
+  }
+
   function getCurrentVideoTitle() {
     const titleSelectors = [
       "ytd-reel-video-renderer[is-active] h2",
@@ -131,7 +144,9 @@
         continue;
       }
 
-      const title = element.textContent?.trim();
+      const title =
+        watchmarker.getOriginalVideoTitle?.(element) ||
+        element.textContent?.trim();
       if (title) return title;
     }
 
@@ -166,5 +181,6 @@
     logError,
     getCurrentVideoId,
     getCurrentVideoTitle,
+    isMainPlayer,
   };
 })();

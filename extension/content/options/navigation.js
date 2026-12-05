@@ -4,6 +4,8 @@ export function initializeNavigation() {
     statistics: "Statistics",
     sync: "Sync & data",
     preferences: "Preferences",
+    "youtube-tweaks": "YouTube Tweaks",
+    sponsorblock: "SponsorBlock",
   };
   const showSection = () => {
     const section =

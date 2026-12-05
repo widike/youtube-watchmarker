@@ -28,6 +28,7 @@
             (key) => this.settingsStore.cache[key] !== false,
           ),
       );
+      this.sponsorBlock = new watchmarker.SponsorBlock(this.settingsStore);
       this.interactionManager = new watchmarker.InteractionManager(
         this.playbackTracker,
       );
@@ -45,7 +46,13 @@
       await this.styleManager.render();
 
       this.registerMessageListener();
+      this.youtubeTweaks = new watchmarker.YouTubeTweaks(
+        this.settingsStore,
+        this.backgroundClient,
+      );
       this.registerSettingsListener();
+      this.sponsorBlock.initialize();
+      this.youtubeTweaks.initialize();
       await this.blockedVideoManager
         .load()
         .catch((error) =>
@@ -87,6 +94,8 @@
 
     registerSettingsListener() {
       this.settingsStore.onChange(async (changes) => {
+        this.sponsorBlock.updateSettings(changes);
+        this.youtubeTweaks.updateSettings(changes);
         if (changes.idBlocking_Enabled) await this.refresh();
         if (watchmarker.WATCH_CONDITIONS.some((key) => changes[key]))
           this.playbackTracker.retrySettings();
@@ -114,6 +123,7 @@
         do {
           this.refreshPending = false;
           this.playbackTracker.refresh();
+          this.youtubeTweaks.refresh();
           await this.blockedVideoManager.processVideos();
           if (core.isWatchHistoryPage()) {
             this.videoMarkerManager.clearMarks();

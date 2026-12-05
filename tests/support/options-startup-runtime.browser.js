@@ -15,6 +15,11 @@ window.fetch = async (url, ...args) => {
   return fetchResource(url, ...args);
 };
 fixture.local = { theme: "dark", historyDisplay: { view: "list" } };
+fixture.sync = {
+  sponsorSkip_sponsor: "",
+  youtubeOriginalAudio: false,
+  idVisualization_Hidepaidpromotion: true,
+};
 chrome.storage = {
   local: {
     get: async () => {
@@ -27,9 +32,9 @@ chrome.storage = {
   sync: {
     get: async () => {
       await fixture.preferencesReady;
-      return {};
+      return structuredClone(fixture.sync);
     },
-    set: async () => {},
+    set: async (values) => Object.assign(fixture.sync, values),
   },
   onChanged: { addListener() {}, removeListener() {} },
 };

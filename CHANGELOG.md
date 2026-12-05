@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.4.0 (2026-12-05)
+
+- **SponsorBlock** adds automatic and manual skipping, timeline markers,
+  community chapters and highlights, and adjusted playback duration.
+- **YouTube Tweaks** adds controls for preferred video quality, original
+  audio, Shorts looping, theater height, grid density, and which Shorts,
+  mixes, and live streams appear in YouTube feeds.
+- **Replace clickbait titles** shows community-written DeArrow titles where
+  available. SponsorBlock and DeArrow are enabled by default and send short
+  video ID hash prefixes to their respective services. You can turn them off
+  in **SponsorBlock** and **YouTube Tweaks**.
+- The blocked-video list moves to **YouTube Tweaks** and adds thumbnails,
+  channel names, search, date sorting, and an unblock confirmation.
+- YouTube history and liked-video imports retry temporary network failures and
+  timeouts while still allowing you to cancel the request.
+
+Extract the ZIP into the existing extension folder, reload it at
+`chrome://extensions`, and refresh open YouTube tabs. No new Supabase
+migrations are needed.
+
+[Full changelog](https://github.com/widike/youtube-watchmarker/compare/v1.3.4...v1.4.0)
+
 ## 1.3.4 (2026-11-27)
 
 - The trash action removes videos from Watchmarker and syncs the deletion to

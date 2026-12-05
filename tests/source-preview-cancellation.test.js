@@ -159,3 +159,21 @@ test("YouTube continuation cancellation aborts the request after authentication"
   controller.abort();
   await assert.rejects(scan, { name: "AbortError" });
 });
+
+test("YouTube preview cancellation stops a pending network retry", async (t) => {
+  const controller = new AbortController();
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    setImmediate(() => controller.abort());
+    throw new TypeError("Failed to fetch");
+  });
+  await assert.rejects(
+    synchronizeYouTubeSource({ getProvider: () => ({}) }, null, {
+      url: "https://www.youtube.com/feed/history",
+      label: "YouTube history",
+      preview: true,
+      signal: controller.signal,
+    }),
+    { name: "AbortError" },
+  );
+  assert.equal(fetch.mock.callCount(), 1);
+});

@@ -3,7 +3,7 @@
   "name": "Watchmarker for Youtube",
   "description": "Automatically mark videos on Youtube that you have already watched.",
   "homepage_url": "https://github.com/widike/youtube-watchmarker",
-  "version": "1.3.4",
+  "version": "1.4.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsS1HxwtZvwfhVxoOBcI+POpVn6+ooD5nQimC2eGVXcTYQW1VaHpCjj63abAAp7WaocT1qffRbW0LrFvSH2F651JPaKD6uskUMiL0PFNT7tY2Qh9dxxyaW/phRkRPDlLBCNIpLhp5gMRX39XAIZJBu2Auv3IuUBSjdgHzqnX95JbFhRpHSJIJG0iHZWHgl8C0F14olBwIUhg+ulit631fTFgdyiPDvaT2Dmy/rtXUHv7A6IIMPdMOjQ93Lo7ZjhEr13RMEgh1FnBk8kQhCQpYOIVBaZklR240RvQNnfgJAUBXl5Ab5oyIHzWs/25d4PuYF3B2yKku4o9WxTtk3JniZQIDAQAB",
   "permissions": [
     "storage",
@@ -18,7 +18,8 @@
     "https://www.googleapis.com/*",
     "https://www.youtube.com/*",
     "https://m.youtube.com/*",
-    "https://*.supabase.co/*"
+    "https://*.supabase.co/*",
+    "https://dearrow.minibomba.pro/*"
   ],
   "background": {
     "service_worker": "background/service-worker.js",
@@ -28,18 +29,33 @@
   "content_scripts": [
     {
       "matches": ["*://www.youtube.com/*", "*://m.youtube.com/*"],
-      "css": ["youtube/blocked-videos.css"],
+      "css": [
+        "youtube/blocked-videos.css",
+        "youtube/sponsor-block.css",
+        "youtube/tweaks.css"
+      ],
       "js": [
         "shared/video-identity.js",
+        "shared/playback-preferences.js",
         "youtube/core.js",
         "youtube/settings-runtime.js",
         "youtube/blocked-videos.js",
         "youtube/rendering.js",
         "youtube/watch-time.js",
         "youtube/playback.js",
+        "youtube/sponsor-block-ui.js",
+        "youtube/sponsor-block.js",
+        "youtube/dearrow-titles.js",
+        "youtube/tweaks.js",
         "youtube/interactions.js",
         "youtube/app.js"
       ]
+    },
+    {
+      "matches": ["*://www.youtube.com/*", "*://m.youtube.com/*"],
+      "js": ["youtube/tweaks-player.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
     }
   ],
   "options_ui": {

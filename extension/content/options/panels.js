@@ -20,6 +20,8 @@ export async function loadSettingsPanels() {
     "sync",
     "preferences",
     "statistics",
+    "youtube-tweaks",
+    "sponsorblock",
   ]);
   await loadFragments("data-settings-fragment", ["reconciliation"]);
 }

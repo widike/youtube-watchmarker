@@ -186,6 +186,46 @@ test("sync walks through known videos to insert missing older videos, idempotent
   assert.equal((await manager.synchronize()).newCount, 0);
 });
 
+test("sync retries a network failure and a timed-out continuation body at the same page", async (t) => {
+  const { manager, records } = setup(
+    t,
+    page([section([video("aaaaaaaaaaa")]), continuation("older")]),
+    { older: response([video("bbbbbbbbbbb")]) },
+  );
+  const timeout = AbortSignal.timeout;
+  let deadline;
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    if (ms < 25_000) return timeout(ms);
+    deadline = new AbortController();
+    return deadline.signal;
+  });
+  fetch.mock.mockImplementationOnce(async () => {
+    throw new TypeError("Failed to fetch");
+  });
+  fetch.mock.mockImplementationOnce(
+    async (_url, { signal }) => ({
+      ok: true,
+      json: async () => {
+        deadline.abort(new DOMException("signal timed out", "TimeoutError"));
+        signal.throwIfAborted();
+      },
+    }),
+    2,
+  );
+
+  const result = await manager.synchronize();
+  assert.equal(result.newCount, 2);
+  assert.equal(result.pagesFetched, 1);
+  assert.deepEqual([...records.keys()], ["aaaaaaaaaaa", "bbbbbbbbbbb"]);
+  const [first, firstRetry, older, olderRetry] = fetch.mock.calls.map(
+    ({ arguments: args }) => args,
+  );
+  assert.equal(fetch.mock.callCount(), 4);
+  assert.equal(firstRetry[0], first[0]);
+  assert.equal(olderRetry[1].body, older[1].body);
+  assert.notEqual(olderRetry[1].signal, older[1].signal);
+});
+
 test("failed pagination is reported as failure while imported records are retained", async (t) => {
   const { manager, records } = setup(
     t,
@@ -193,6 +233,7 @@ test("failed pagination is reported as failure while imported records are retain
     { "page-2": { ok: false, status: 503 } },
   );
   await assert.rejects(manager.synchronize(), /503/);
+  assert.equal(fetch.mock.callCount(), 2);
   assert.equal(records.size, 1);
 });
 

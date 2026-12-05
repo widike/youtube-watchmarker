@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   prepareYouTubeRequests,
   requestYouTubeApi,
+  requestYouTubePage,
 } from "../extension/sources/youtube-request.js";
 
 function setup(t, install = async () => {}) {
@@ -76,7 +77,7 @@ test("authenticated requests install matching browser headers before sending a c
       continuation: "next",
       context: config.context,
     });
-    return { ok: true };
+    return Response.json({});
   });
   await requestYouTubeApi("browse", config, { continuation: "next" });
   await requestYouTubeApi("browse", config, { continuation: "next" });
@@ -88,7 +89,7 @@ test("a failed rule installation prevents an uncorrected request and can retry",
   setup(t, async () => {
     if (unavailable) throw new Error("No header permission");
   });
-  t.mock.method(globalThis, "fetch", async () => ({ ok: true }));
+  t.mock.method(globalThis, "fetch", async () => Response.json({}));
   await assert.rejects(
     requestYouTubeApi("browse", config, {}),
     /No header permission/,
@@ -109,4 +110,27 @@ test("overlapping scans share header setup and arbitrary API endpoints are rejec
     requestYouTubeApi("https://evil.test", config, {}),
     /Unsupported/,
   );
+});
+
+test("persistent transport failures stop at the retry limit and identify the failed stage", async (t) => {
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, "timeout", (ms) =>
+    ms < 25_000 ? AbortSignal.abort() : timeout(ms),
+  );
+  const cause = new TypeError("Failed to fetch");
+  const request = t.mock.method(globalThis, "fetch", async () => {
+    throw cause;
+  });
+  await assert.rejects(
+    requestYouTubePage(
+      "https://www.youtube.com/feed/history",
+      "YouTube history",
+    ),
+    {
+      message:
+        "YouTube history first page could not be loaded after 3 attempts (network error).",
+      cause,
+    },
+  );
+  assert.equal(request.mock.callCount(), 3);
 });

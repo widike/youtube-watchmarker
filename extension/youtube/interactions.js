@@ -80,6 +80,8 @@
         const shouldRefresh = mutations.some(
           (mutation) =>
             mutation.type === "attributes" ||
+            (mutation.type === "characterData" &&
+              watchmarker.isDeArrowTitle?.(mutation.target.parentElement)) ||
             mutation.addedNodes.length > 0 ||
             mutation.removedNodes.length > 0,
         );
@@ -91,8 +93,9 @@
 
       observer.observe(document.body, {
         childList: true,
+        characterData: true,
         attributes: true,
-        attributeFilter: ["href", "src"],
+        attributeFilter: ["href", "src", "video-id"],
         subtree: true,
       });
       document.addEventListener("yt-navigate-finish", debouncedRefresh);

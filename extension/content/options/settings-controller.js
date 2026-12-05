@@ -1,6 +1,7 @@
 // @ts-check
 
 import { BlockedVideosController } from "./blocked-videos-controller.js";
+import { initializePlaybackPreferences } from "./playback-preferences-controller.js";
 
 const SETTING_LABELS = {
   idCondition_Brownav: "Browser Navigation",
@@ -31,6 +32,7 @@ export class SettingsController {
     await Promise.all([
       ...TOGGLE_IDS.map((id) => this.bindToggle(id)),
       this.blockedVideos.initialize(),
+      initializePlaybackPreferences(this.feedback),
     ]);
   }
 

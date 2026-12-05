@@ -10,6 +10,7 @@ import {
   handleUnblockVideo,
 } from "../../extension/handlers/blocked-video-handlers.js";
 import { BlockedVideosController } from "../../extension/content/options/blocked-videos-controller.js";
+import { checkBlockedVideoFilters } from "./blocked-video-filters.browser.js";
 
 const checks = [];
 const assert = (condition, message) => {
@@ -30,6 +31,20 @@ window.addEventListener("unhandledrejection", (event) =>
 );
 
 try {
+  const fetchResource = window.fetch.bind(window);
+  const metadataRequests = [];
+  window.fetch = async (input, options) => {
+    const url = new URL(input, location.href);
+    if (url.origin !== "https://www.youtube.com" || url.pathname !== "/oembed")
+      return fetchResource(input, options);
+    metadataRequests.push(options);
+    return url.searchParams.get("url")?.endsWith("aaaaaaaaaaa")
+      ? Response.json({
+          title: "YouTube title",
+          author_name: "Example Channel",
+        })
+      : new Response(null, { status: 404 });
+  };
   const storageListeners = new Set();
   const values = { local: {}, sync: {} };
   let failWrites = false;
@@ -91,6 +106,7 @@ try {
       void notifyBlockedVideosChanged();
   });
   await import("../../extension/shared/video-identity.js");
+  await import("../../extension/shared/playback-preferences.js");
   await import("../../extension/youtube/core.js");
   await import("../../extension/youtube/settings-runtime.js");
   await import("../../extension/youtube/blocked-videos.js");
@@ -115,11 +131,11 @@ try {
   </main><div id="preferences"></div>`;
   const preferences = document.getElementById("preferences");
   preferences.innerHTML = await fetch(
-    "/extension/content/options/preferences.html",
+    "/extension/content/options/youtube-tweaks.html",
   ).then((res) => res.text());
   preferences.firstElementChild.hidden = false;
   const controller = new BlockedVideosController({
-    feedback: { error: (message) => errors.push(message) },
+    feedback: { error: (message) => errors.push(message), success() {} },
     client: { sendMessage: (message) => send(message, extension) },
   });
   await controller.initialize();
@@ -212,6 +228,19 @@ try {
     controller.list.textContent.includes("They did it…"),
     "Settings retain the blocked video's title",
   );
+  await waitFor(() => controller.list.textContent.includes("Example Channel"));
+  const row = controller.list.firstElementChild;
+  const [storedBlock] = await new BlockedVideoStore().list();
+  assert(
+    row.querySelector("time").dateTime ===
+      new Date(storedBlock.updatedAt).toISOString() &&
+      row.querySelector("img").src ===
+        "https://i.ytimg.com/vi/aaaaaaaaaaa/mqdefault.jpg" &&
+      row.querySelector("a").href ===
+        "https://www.youtube.com/watch?v=aaaaaaaaaaa" &&
+      metadataRequests.every((options) => options.credentials === "omit"),
+    "Rows display the saved block date, thumbnail, and video link, with a cookie-free channel lookup",
+  );
   assert(
     (await new BlockedVideoStore().list()).length === 1,
     "Blocks survive a new storage instance",
@@ -247,6 +276,32 @@ try {
   const unblock = controller.list.querySelector("button");
   unblock.focus();
   unblock.click();
+  assert(
+    controller.dialog.open &&
+      document.activeElement === controller.cancel &&
+      controller.dialog.textContent.includes("Example Channel") &&
+      controller.dialog.textContent.includes("aaaaaaaaaaa"),
+    "Unblock opens a video-specific confirmation with Cancel focused",
+  );
+  controller.cancel.click();
+  assert(
+    !controller.dialog.open &&
+      document.activeElement === unblock &&
+      (await new BlockedVideoStore().list()).length === 1,
+    "Cancel keeps the video blocked and restores focus",
+  );
+  unblock.click();
+  failWrites = true;
+  controller.confirm.click();
+  await waitFor(() =>
+    controller.dialogError.textContent.includes("Storage unavailable"),
+  );
+  assert(
+    controller.dialog.open && !controller.confirm.disabled,
+    "A failed unblock can be retried in place",
+  );
+  failWrites = false;
+  controller.confirm.click();
   await waitFor(
     () =>
       !document.querySelector(".youwatch-blocked") &&
@@ -269,7 +324,8 @@ try {
   );
   await waitFor(() => controller.list.textContent.includes(malicious));
   assert(
-    !controller.list.querySelector("img"),
+    controller.list.querySelector("[data-video-title]").textContent ===
+      malicious && !controller.list.querySelector("[data-video-title] img"),
     "Blocked titles are rendered as text, including umlauts and markup",
   );
   const newCard = document.createElement("div");
@@ -303,6 +359,8 @@ try {
   failWrites = false;
   other.querySelector("button").click();
   await waitFor(() => other.classList.contains("youwatch-blocked"));
+  await waitFor(() => controller.list.children.length === 2);
+  checkBlockedVideoFilters(controller, assert);
   history.pushState({}, "", "/feed/history");
   await manager.processVideos();
   assert(

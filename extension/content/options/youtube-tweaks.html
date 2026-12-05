@@ -1,0 +1,141 @@
+<section
+  id="panel-youtube-tweaks"
+  class="app-panel"
+  aria-labelledby="youtube-tweaks-heading"
+  hidden
+>
+  <div class="page-heading">
+    <h1 id="youtube-tweaks-heading">YouTube Tweaks</h1>
+  </div>
+  <div class="section-stack">
+    <section
+      class="surface-card settings-card"
+      aria-labelledby="youtube-player-heading"
+    >
+      <div class="section-heading">
+        <h2 id="youtube-player-heading">Playback and layout</h2>
+        <p>
+          Clickbait title replacements come from the
+          <a href="https://dearrow.ajay.app/" target="_blank" rel="noreferrer"
+            >DeArrow community</a
+          >.
+        </p>
+      </div>
+      <div class="preference-row">
+        <label for="idVisualization_Hidepaidpromotion"
+          ><strong>Hide paid-promotion overlays</strong></label
+        >
+        <div class="preference-switch">
+          <input
+            class="switch-input"
+            type="checkbox"
+            role="switch"
+            id="idVisualization_Hidepaidpromotion"
+          />
+        </div>
+      </div>
+      <div data-playback-settings="youtube"></div>
+    </section>
+    <section
+      class="surface-card settings-card"
+      aria-labelledby="youtube-visibility-heading"
+    >
+      <div class="section-heading">
+        <h2 id="youtube-visibility-heading">Video visibility</h2>
+      </div>
+      <div class="preference-row">
+        <label for="idBlocking_Enabled"
+          ><strong>Allow hiding unwanted videos</strong></label
+        >
+        <div class="preference-switch">
+          <input
+            class="switch-input"
+            type="checkbox"
+            role="switch"
+            id="idBlocking_Enabled"
+          />
+        </div>
+      </div>
+      <div id="blocked-videos-panel" hidden>
+        <div class="blocked-videos-heading">
+          <h3>Blocked videos</h3>
+          <p data-blocked-status role="status"></p>
+        </div>
+        <div class="blocked-videos-toolbar" data-blocked-toolbar hidden>
+          <label class="blocked-video-search">
+            <span class="visually-hidden">Search blocked videos</span>
+            <i class="fas fa-search" aria-hidden="true"></i>
+            <input
+              class="text-input"
+              type="search"
+              data-blocked-search
+              placeholder="Search title, channel or video ID"
+            />
+          </label>
+          <label>
+            <span class="visually-hidden">Sort blocked videos</span>
+            <select data-blocked-sort>
+              <option value="newest">Newest blocked first</option>
+              <option value="oldest">Oldest blocked first</option>
+            </select>
+          </label>
+        </div>
+        <button class="quiet-button" type="button" data-blocked-retry hidden>
+          Retry
+        </button>
+        <ul
+          class="blocked-videos-list"
+          data-blocked-list
+          aria-label="Blocked videos"
+        ></ul>
+        <p class="blocked-videos-empty" data-blocked-empty hidden></p>
+        <template data-blocked-preview-template>
+          <div class="blocked-video-preview">
+            <span class="blocked-video-thumbnail" aria-hidden="true">
+              <i class="fas fa-image"></i>
+              <img
+                alt=""
+                width="320"
+                height="180"
+                loading="lazy"
+                decoding="async"
+                referrerpolicy="no-referrer"
+              />
+            </span>
+            <div class="blocked-video-copy">
+              <a data-video-title target="_blank" rel="noreferrer"
+                ><span></span
+                ><i class="fas fa-external-link-alt" aria-hidden="true"></i
+              ></a>
+              <p data-video-channel></p>
+              <p class="blocked-video-date">
+                <i class="fas fa-calendar" aria-hidden="true"></i>
+                <span>Blocked <time></time></span>
+              </p>
+            </div>
+          </div>
+        </template>
+        <dialog
+          class="blocked-video-dialog"
+          data-unblock-dialog
+          aria-labelledby="unblock-video-heading"
+          aria-describedby="unblock-video-description"
+        >
+          <h3 id="unblock-video-heading">Unblock this video?</h3>
+          <p id="unblock-video-description">
+            This video can appear on YouTube again.
+          </p>
+          <div data-unblock-preview></div>
+          <p class="blocked-video-id">Video ID <code data-unblock-id></code></p>
+          <p data-unblock-error role="alert"></p>
+          <form method="dialog" class="blocked-video-dialog-actions">
+            <button type="submit" class="quiet-button" autofocus>Cancel</button>
+            <button type="button" class="primary-button" data-unblock-confirm>
+              Unblock video
+            </button>
+          </form>
+        </dialog>
+      </div>
+    </section>
+  </div>
+</section>

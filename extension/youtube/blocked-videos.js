@@ -133,6 +133,7 @@
         "h3 a, h3, #video-title, a#video-title-link, .yt-lockup-metadata-view-model__title, .yt-lockup-metadata-view-model-wiz__title, .ytp-videowall-still-info-title, .ytp-modern-videowall-still-info-title",
       );
       const title = (
+        watchmarker.getOriginalVideoTitle?.(titleElement) ||
         titleElement?.getAttribute("title") ||
         titleElement?.textContent ||
         anchor.getAttribute("aria-label") ||

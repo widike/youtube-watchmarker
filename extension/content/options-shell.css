@@ -53,8 +53,11 @@
       display: flex;
       grid-column: 1 / -1;
       gap: 5px;
+      min-inline-size: 0;
+      overflow-x: auto;
     }
     .app-navigation a {
+      flex-shrink: 0;
       padding: 11px 12px;
       border-radius: 8px 8px 0 0;
       font-size: 12px;
@@ -67,12 +70,7 @@
     }
   }
   @media (max-width: 600px) {
-    .app-navigation {
-      overflow-x: auto;
-      min-inline-size: 0;
-    }
     .app-navigation a {
-      flex-shrink: 0;
       padding-inline: 10px;
       gap: var(--space-2);
     }

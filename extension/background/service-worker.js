@@ -17,6 +17,7 @@ import {
   handleUnblockVideo,
 } from "../handlers/blocked-video-handlers.js";
 import { handleHistoryReconciliation } from "../handlers/reconciliation-handlers.js";
+import { handleDeArrowTitle } from "../handlers/dearrow-title-handler.js";
 import { durationBackfill, durationStorage } from "./duration-runtime.js";
 import { DURATION_ALARM } from "../duration/duration-backfill.js";
 import {
@@ -116,6 +117,7 @@ function registerMessageHandlers() {
     "database-import": withInitialization(handleDatabaseImport),
     "database-size": withInitialization(handleDatabaseSize),
     "youtube-lookup": withInitialization(handleYoutubeLookup),
+    "youtube-dearrow-title": handleDeArrowTitle,
     "youtube-watch": withInitialization(handleYoutubeWatch),
     "youtube-synchronize": withInitialization(handleYoutubeSynchronize),
     "youtube-liked-videos": withInitialization(handleYoutubeLikedVideos),

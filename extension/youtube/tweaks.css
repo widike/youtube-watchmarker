@@ -1,0 +1,94 @@
+:root[data-wm-home-shorts]
+  [page-subtype="home"]
+  ytd-rich-section-renderer:has(:is([is-shorts], ytd-reel-shelf-renderer)),
+:root[data-wm-subscription-shorts]
+  [page-subtype="subscriptions"]
+  :is(ytd-reel-shelf-renderer, ytd-rich-section-renderer:has([is-shorts])),
+:root[data-wm-channel-shorts]
+  [page-subtype="channels"]
+  :is(ytd-reel-shelf-renderer, ytd-rich-grid-renderer[is-shorts-grid]),
+:root[data-wm-home-mixes]
+  [page-subtype="home"]
+  ytd-rich-item-renderer:has(a[href*="start_radio=1"], a[href*="list=RD"]),
+:root[data-wm-hide-more]
+  ytd-guide-section-renderer:has(
+    a[href*="music.youtube.com"],
+    a[href*="kids.youtube.com"],
+    a[href="/premium"],
+    a[href*="tv.youtube.com"]
+  ) {
+  display: none !important;
+}
+
+:root[data-wm-home-streams="current"]
+  [page-subtype="home"]
+  ytd-rich-item-renderer:has(
+    :is(.ytBadgeShapeLive, .ytBadgeShapeThumbnailLive, [overlay-style="LIVE"])
+  ),
+:root[data-wm-home-streams="both"]
+  [page-subtype="home"]
+  ytd-rich-item-renderer:has(
+    :is(.ytBadgeShapeLive, .ytBadgeShapeThumbnailLive, [overlay-style="LIVE"])
+  ),
+:root[data-wm-subscription-streams="current"]
+  [page-subtype="subscriptions"]
+  :is(ytd-rich-item-renderer, ytd-grid-video-renderer, ytd-video-renderer):has(
+    :is(.ytBadgeShapeLive, .ytBadgeShapeThumbnailLive, [overlay-style="LIVE"])
+  ),
+:root[data-wm-subscription-streams="both"]
+  [page-subtype="subscriptions"]
+  :is(ytd-rich-item-renderer, ytd-grid-video-renderer, ytd-video-renderer):has(
+    :is(.ytBadgeShapeLive, .ytBadgeShapeThumbnailLive, [overlay-style="LIVE"])
+  ),
+:root[data-wm-home-streams="completed"]
+  [page-subtype="home"]
+  [data-wm-stream-archive],
+:root[data-wm-home-streams="both"]
+  [page-subtype="home"]
+  [data-wm-stream-archive],
+:root[data-wm-subscription-streams="completed"]
+  [page-subtype="subscriptions"]
+  [data-wm-stream-archive],
+:root[data-wm-subscription-streams="both"]
+  [page-subtype="subscriptions"]
+  [data-wm-stream-archive] {
+  display: none !important;
+}
+
+:root[data-wm-columns] ytd-rich-grid-renderer:not([is-shorts-grid]) {
+  --ytd-rich-grid-items-per-row: var(--wm-video-columns, 1) !important;
+}
+
+:root[data-wm-columns]
+  ytd-rich-grid-renderer:not([is-shorts-grid])
+  ytd-rich-grid-row,
+:root[data-wm-columns]
+  ytd-rich-grid-renderer:not([is-shorts-grid])
+  ytd-rich-grid-row
+  > #contents {
+  display: contents;
+}
+
+:root[data-wm-theater]
+  ytd-watch-flexy[theater]:not([fullscreen])
+  #full-bleed-container {
+  block-size: var(--wm-theater-height) !important;
+  min-block-size: 0 !important;
+  max-block-size: none !important;
+  margin-block-start: calc(-1 * var(--ytd-toolbar-height, 56px));
+}
+
+:root[data-wm-theater] #masthead[is-watch-page][theater]:not([fullscreen]) {
+  transition: transform 160ms ease;
+}
+
+:root[data-wm-theater]
+  #masthead[is-watch-page][theater]:not([fullscreen], :hover, :focus-within) {
+  transform: translateY(calc(10px - var(--ytd-toolbar-height, 56px)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-wm-theater] #masthead[is-watch-page][theater] {
+    transition: none;
+  }
+}

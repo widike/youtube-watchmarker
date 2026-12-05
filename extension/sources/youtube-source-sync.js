@@ -2,7 +2,7 @@ import { YOUTUBE } from "../shared/constants.js";
 import { logger } from "../shared/logger.js";
 import { extractInnerTubeConfig } from "./youtube-page-data.js";
 import { summarizeSource } from "./source-preview.js";
-import { requestYouTubeApi } from "./youtube-request.js";
+import { requestYouTubeApi, requestYouTubePage } from "./youtube-request.js";
 import {
   historyImportCutoff,
   isHistoricalWatch,
@@ -80,15 +80,7 @@ export async function synchronizeYouTubeSource(
   try {
     signal?.throwIfAborted();
     logger.info(`Starting full ${label} sync...`);
-    const response = await fetch(url, {
-      credentials: "include",
-      signal: AbortSignal.any([
-        AbortSignal.timeout(25_000),
-        ...(signal ? [signal] : []),
-      ]),
-    });
-    if (!response.ok) throw new Error(`${label} HTTP ${response.status}`);
-    const html = await response.text();
+    const html = await requestYouTubePage(url, label, signal);
     signal?.throwIfAborted();
     const initial = parsePage(html);
     await store(initial.videos);
@@ -117,13 +109,9 @@ export async function synchronizeYouTubeSource(
         {
           continuation: nextToken,
         },
-        { signal },
+        { label, signal },
       );
-      if (!page.ok)
-        throw new Error(
-          `${label} continuation HTTP ${page.status}; sync is incomplete.`,
-        );
-      const parsed = parseContinuation(await page.json());
+      const parsed = parseContinuation(page);
       await store(parsed.videos);
       result.pagesFetched++;
       nextToken = parsed.nextToken;

@@ -4,6 +4,7 @@ import { isValidVideoId } from "../shared/validation.js";
 
 const CONTENT_ACTIONS = new Set([
   "youtube-lookup",
+  "youtube-dearrow-title",
   "youtube-watch",
   "youtube-watch-time",
   "blocked-videos-list",
@@ -11,6 +12,7 @@ const CONTENT_ACTIONS = new Set([
 ]);
 const VIDEO_ACTIONS = new Set([
   "youtube-lookup",
+  "youtube-dearrow-title",
   "youtube-watch",
   "youtube-watch-time",
   "blocked-videos-block",

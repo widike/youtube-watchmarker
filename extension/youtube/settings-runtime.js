@@ -3,6 +3,7 @@
 (() => {
   const watchmarker = globalThis.YouTubeWatchmarkerContent;
   const { core } = watchmarker;
+  const { defaults } = globalThis.YouTubeWatchmarkerPlaybackPreferences;
 
   const WATCH_CONDITIONS = [
     "idCondition_Brownav",
@@ -39,9 +40,10 @@
       const result = await chrome.storage.sync.get([
         ...this.settingKeys,
         ...WATCH_CONDITIONS,
+        ...Object.keys(defaults),
         "idBlocking_Enabled",
       ]);
-      this.cache = { ...result };
+      this.cache = { ...defaults, ...result };
     }
 
     isStorageAvailable() {
@@ -69,7 +71,7 @@
         }
 
         for (const [key, value] of Object.entries(changes)) {
-          this.cache[key] = value.newValue;
+          this.cache[key] = value.newValue ?? defaults[key];
         }
 
         callback(changes);

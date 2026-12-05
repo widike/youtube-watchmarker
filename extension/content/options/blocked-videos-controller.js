@@ -1,13 +1,45 @@
+import { isValidVideoId } from "../../shared/validation.js";
 import { runtimeClient } from "../../ui/runtime-client.js";
 
 const ENABLED_KEY = "idBlocking_Enabled";
 const STORAGE_KEY = "watchmarker_blocked_videos";
+const dateFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+const watchUrl = (videoId) => `https://www.youtube.com/watch?v=${videoId}`;
+
+async function fetchMetadata(videoId) {
+  const url = new URL("/oembed", "https://www.youtube.com");
+  url.searchParams.set("url", watchUrl(videoId));
+  url.searchParams.set("format", "json");
+  try {
+    const response = await fetch(url, {
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      redirect: "error",
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return {
+      title: typeof data?.title === "string" ? data.title.trim() : "",
+      channel:
+        typeof data?.author_name === "string" ? data.author_name.trim() : "",
+    };
+  } catch {
+    return null;
+  }
+}
 
 export class BlockedVideosController {
   constructor({ feedback, client = runtimeClient }) {
     this.feedback = feedback;
     this.client = client;
     this.generation = 0;
+    this.videos = [];
+    this.rows = new Map();
+    this.metadata = new Map();
   }
 
   async initialize() {
@@ -17,12 +49,35 @@ export class BlockedVideosController {
     this.list = this.panel.querySelector("[data-blocked-list]");
     this.status = this.panel.querySelector("[data-blocked-status]");
     this.retry = this.panel.querySelector("[data-blocked-retry]");
+    this.toolbar = this.panel.querySelector("[data-blocked-toolbar]");
+    this.search = this.panel.querySelector("[data-blocked-search]");
+    this.sort = this.panel.querySelector("[data-blocked-sort]");
+    this.empty = this.panel.querySelector("[data-blocked-empty]");
+    this.previewTemplate = this.panel.querySelector(
+      "[data-blocked-preview-template]",
+    );
+    this.dialog = this.panel.querySelector("[data-unblock-dialog]");
+    this.dialogPreview = this.dialog.querySelector("[data-unblock-preview]");
+    this.dialogError = this.dialog.querySelector("[data-unblock-error]");
+    this.confirm = this.dialog.querySelector("[data-unblock-confirm]");
+    this.cancel = this.dialog.querySelector("[autofocus]");
+    this.search.addEventListener("input", () => this.filterRows());
+    this.sort.addEventListener("change", () => this.renderRows());
     this.retry.addEventListener("click", () => void this.load());
     this.toggle.addEventListener("change", () => void this.setEnabled());
     this.list.addEventListener("click", (event) => {
       const button = event.target.closest("[data-unblock]");
-      if (button && !button.disabled) void this.unblock(button);
+      if (button) this.showUnblock(button.dataset.unblock);
     });
+    this.confirm.addEventListener("click", () => void this.unblock());
+    this.dialog.addEventListener("cancel", (event) => {
+      if (this.confirm.disabled) event.preventDefault();
+    });
+    const onNavigate = () => {
+      if (this.panel.closest("[hidden]")) this.dialog.close();
+      else void this.loadMetadata();
+    };
+    window.addEventListener("hashchange", onNavigate);
     const onChange = (changes, area) => {
       if (area === "sync" && changes[ENABLED_KEY]) {
         this.toggle.checked = changes[ENABLED_KEY].newValue === true;
@@ -38,7 +93,10 @@ export class BlockedVideosController {
     chrome.storage.onChanged.addListener(onChange);
     window.addEventListener(
       "pagehide",
-      () => chrome.storage.onChanged.removeListener(onChange),
+      () => {
+        chrome.storage.onChanged.removeListener(onChange);
+        window.removeEventListener("hashchange", onNavigate);
+      },
       { once: true },
     );
     this.toggle.checked =
@@ -67,14 +125,20 @@ export class BlockedVideosController {
     if (this.toggle.checked) await this.load();
     else {
       this.generation++;
+      this.dialog.close();
+      this.videos = [];
+      this.rows.clear();
       this.list.replaceChildren();
+      this.toolbar.hidden = true;
+      this.empty.hidden = true;
     }
   }
 
   async load() {
     const generation = ++this.generation;
     this.retry.hidden = true;
-    this.status.textContent = "Loading blocked videos…";
+    if (!this.videos.length)
+      this.status.textContent = "Loading blocked videos…";
     try {
       const response = await this.client.sendMessage({
         action: "blocked-videos-list",
@@ -82,13 +146,11 @@ export class BlockedVideosController {
       if (!response?.success)
         throw new Error(response?.error || "Could not load blocked videos");
       if (generation !== this.generation) return;
-      const videos = response.videos || [];
-      this.list.replaceChildren(
-        ...videos.map((video) => this.createRow(video)),
+      this.videos = (response.videos || []).filter((video) =>
+        isValidVideoId(video.videoId),
       );
-      this.status.textContent = videos.length
-        ? `${videos.length.toLocaleString()} blocked ${videos.length === 1 ? "video" : "videos"}`
-        : "No blocked videos. Use the X on a YouTube video card to hide it here.";
+      this.renderRows();
+      void this.loadMetadata();
     } catch (error) {
       if (generation !== this.generation) return;
       this.status.textContent = error.message;
@@ -96,45 +158,188 @@ export class BlockedVideosController {
     }
   }
 
-  createRow({ videoId, title }) {
+  renderRows() {
+    const videos =
+      this.sort.value === "oldest" ? this.videos.toReversed() : this.videos;
+    const focused = document.activeElement;
+    const rows = new Map();
+    for (const video of videos) {
+      const current = this.rows.get(video.videoId);
+      rows.set(
+        video.videoId,
+        current?.dataset.changeId === video.changeId && current
+          ? current
+          : this.createRow(video),
+      );
+    }
+    this.rows = rows;
+    const children = [...this.list.children];
+    const next = [...rows.values()];
+    if (
+      children.length !== next.length ||
+      next.some((row, index) => children[index] !== row)
+    ) {
+      this.list.replaceChildren(...next);
+      if (this.list.contains(focused)) focused.focus({ preventScroll: true });
+    }
+    this.toolbar.hidden = !videos.length;
+    this.filterRows();
+  }
+
+  filterRows() {
+    const query = this.search.value.trim().toLocaleLowerCase();
+    let visible = 0;
+    for (const video of this.videos) {
+      const meta = this.metadata.get(video.videoId);
+      const row = this.rows.get(video.videoId);
+      row.hidden = ![
+        video.title,
+        meta?.title,
+        meta?.channel,
+        video.videoId,
+      ].some((value) => value?.toLocaleLowerCase().includes(query));
+      if (!row.hidden) visible++;
+    }
+    const total = this.videos.length;
+    if (this.retry.hidden) {
+      const count = total.toLocaleString();
+      const noun = total === 1 ? "video" : "videos";
+      this.status.textContent = !total
+        ? "No blocked videos"
+        : query
+          ? `${visible.toLocaleString()} of ${count} blocked ${noun}`
+          : `${count} blocked ${noun}`;
+    }
+    this.empty.hidden = visible > 0;
+    this.empty.textContent = total
+      ? "No blocked videos match your search."
+      : "Use the X on a YouTube video card to add it to this list.";
+  }
+
+  createPreview(video) {
+    const preview =
+      this.previewTemplate.content.firstElementChild.cloneNode(true);
+    preview.querySelector("[data-video-title]").href = watchUrl(video.videoId);
+    const image = preview.querySelector("img");
+    image.addEventListener("error", () => (image.hidden = true), {
+      once: true,
+    });
+    image.src = `https://i.ytimg.com/vi/${video.videoId}/mqdefault.jpg`;
+    const time = preview.querySelector("time");
+    const date = new Date(video.updatedAt);
+    if (Number.isFinite(date.getTime())) {
+      time.dateTime = date.toISOString();
+      time.textContent = dateFormat.format(date);
+    } else {
+      time.parentElement.textContent = "Block date unavailable";
+    }
+    return preview;
+  }
+
+  updatePreview(preview, video) {
+    const meta = this.metadata.get(video.videoId);
+    const title = video.title || meta?.title || video.videoId;
+    const link = preview.querySelector("[data-video-title]");
+    link.firstElementChild.textContent = title;
+    link.setAttribute("aria-label", `${title} (opens YouTube in a new tab)`);
+    preview.querySelector("[data-video-channel]").textContent =
+      meta?.channel ||
+      (this.metadata.has(video.videoId)
+        ? "Channel unavailable"
+        : "Loading channel…");
+    preview
+      .querySelector("[data-unblock]")
+      ?.setAttribute("aria-label", `Unblock ${title}`);
+  }
+
+  createRow(video) {
     const row = document.createElement("li");
-    const label = document.createElement("span");
-    label.textContent = title || videoId;
-    label.title = title ? `${title} (${videoId})` : videoId;
+    row.dataset.changeId = video.changeId;
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "btn btn-secondary";
-    button.dataset.unblock = videoId;
-    button.textContent = "Unblock";
-    button.setAttribute("aria-label", `Unblock ${title || videoId}`);
-    row.append(label, button);
+    button.className = "quiet-button";
+    button.dataset.unblock = video.videoId;
+    button.textContent = "Unblock…";
+    button.setAttribute("aria-haspopup", "dialog");
+    row.append(this.createPreview(video), button);
+    this.updatePreview(row, video);
     return row;
   }
 
-  async unblock(button) {
-    const focusWithin = this.list.contains(document.activeElement);
-    const nextButton =
-      button.parentElement.nextElementSibling?.querySelector("button") ||
-      button.parentElement.previousElementSibling?.querySelector("button");
-    const nextId = nextButton?.dataset.unblock;
-    button.disabled = true;
+  async loadMetadata() {
+    if (this.metadataLoading) return;
+    this.metadataLoading = true;
+    try {
+      while (!this.panel.closest("[hidden]")) {
+        const batch = this.videos
+          .filter(({ videoId }) => !this.metadata.has(videoId))
+          .slice(0, 4);
+        if (!batch.length) break;
+        await Promise.all(
+          batch.map(async ({ videoId }) => {
+            this.metadata.set(videoId, await fetchMetadata(videoId));
+            const video = this.videos.find((item) => item.videoId === videoId);
+            const row = this.rows.get(videoId);
+            if (row && video) this.updatePreview(row, video);
+            if (this.dialog.open && this.selected?.videoId === videoId)
+              this.updatePreview(this.dialogPreview, this.selected);
+          }),
+        );
+        if (this.search.value.trim()) this.filterRows();
+      }
+    } finally {
+      this.metadataLoading = false;
+    }
+  }
+
+  showUnblock(videoId) {
+    if (this.confirm.disabled || this.dialog.open) return;
+    this.selected = this.videos.find((video) => video.videoId === videoId);
+    if (!this.selected) return;
+    this.dialogPreview.replaceChildren(this.createPreview(this.selected));
+    this.updatePreview(this.dialogPreview, this.selected);
+    this.dialog.querySelector("[data-unblock-id]").textContent = videoId;
+    this.dialogError.textContent = "";
+    this.dialog.showModal();
+  }
+
+  async unblock() {
+    const { videoId } = this.selected;
+    const visible = [...this.list.querySelectorAll("li:not([hidden]) button")];
+    const index = visible.findIndex(
+      (button) => button.dataset.unblock === videoId,
+    );
+    const nextId = (visible[index + 1] || visible[index - 1])?.dataset.unblock;
+    this.confirm.disabled = this.cancel.disabled = true;
+    this.confirm.textContent = "Unblocking…";
+    this.dialogError.textContent = "";
     try {
       const response = await this.client.sendMessage({
         action: "blocked-videos-unblock",
-        videoId: button.dataset.unblock,
+        videoId,
       });
       if (!response?.success)
         throw new Error(response?.error || "Could not unblock video");
-      await this.load();
-      if (focusWithin) {
-        const next = [...this.list.querySelectorAll("button")].find(
-          (item) => item.dataset.unblock === nextId,
-        );
-        (next || this.toggle).focus();
-      }
     } catch (error) {
-      button.disabled = false;
-      this.feedback.error(`Failed to unblock video: ${error.message}`);
+      this.dialogError.textContent = `Failed to unblock video: ${error.message}`;
+      return;
+    } finally {
+      this.confirm.disabled = this.cancel.disabled = false;
+      this.confirm.textContent = "Unblock video";
+      if (this.dialog.open && this.dialogError.textContent)
+        this.confirm.focus();
     }
+    this.dialog.close();
+    this.feedback.success("Video unblocked");
+    if (!this.toggle.checked) return;
+    await this.load();
+    if (this.panel.closest("[hidden]")) return;
+    const next = this.rows.get(nextId);
+    (next && !next.hidden
+      ? next.querySelector("button")
+      : this.toolbar.hidden
+        ? this.toggle
+        : this.search
+    ).focus();
   }
 }

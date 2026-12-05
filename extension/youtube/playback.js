@@ -94,24 +94,9 @@
       this.refresh();
     }
 
-    isMainPlayer(player) {
-      if (player?.tagName !== "VIDEO") return false;
-      if (
-        player.closest(".ad-showing, .ad-interrupting, #inline-preview-player")
-      )
-        return false;
-      const short = player.closest("ytd-reel-video-renderer");
-      if (short && !short.hasAttribute("is-active")) return false;
-      return Boolean(
-        player.closest(
-          "#movie_player, #shorts-player, ytd-reel-video-renderer[is-active], ytm-player",
-        ),
-      );
-    }
-
     handlePlayerEvent(event) {
       const player = event.target;
-      if (!this.isMainPlayer(player)) {
+      if (!core.isMainPlayer(player)) {
         // Document capture also receives preview/audio/retired-player events.
         // Only an interruption of the measured player (such as an ad) can
         // invalidate its previous sample.

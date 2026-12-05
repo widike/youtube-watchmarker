@@ -9,6 +9,7 @@ function appRuntime() {
   );
   app.isProcessing = false;
   app.playbackTracker = { refresh() {} };
+  app.youtubeTweaks = { refresh() {} };
   app.blockedVideoManager = { async processVideos() {} };
   return { ...runtime, app };
 }
