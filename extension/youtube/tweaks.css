@@ -9,13 +9,30 @@
   :is(ytd-reel-shelf-renderer, ytd-rich-grid-renderer[is-shorts-grid]),
 :root[data-wm-home-mixes]
   [page-subtype="home"]
-  ytd-rich-item-renderer:has(a[href*="start_radio=1"], a[href*="list=RD"]),
+  ytd-rich-item-renderer:has(a[href*="start_radio=1"], a[href*="list=RD"]) {
+  display: none !important;
+}
+
+/* YouTube can put product links and ordinary navigation in the same section. */
 :root[data-wm-hide-more]
-  ytd-guide-section-renderer:has(
-    a[href*="music.youtube.com"],
-    a[href*="kids.youtube.com"],
-    a[href="/premium"],
-    a[href*="tv.youtube.com"]
+  ytd-guide-section-renderer:has(> #items > ytd-guide-entry-renderer a[href]):not(
+    :has(
+      ytd-guide-section-renderer,
+      > #items
+        a[href]:not(
+          :is(
+            [href="/premium"],
+            [href^="/premium?"],
+            [href="/labs"],
+            [href^="/labs?"],
+            [href^="https://music.youtube.com/"],
+            [href^="https://kids.youtube.com/"],
+            [href^="https://www.youtubekids.com/"],
+            [href^="https://tv.youtube.com/"],
+            [href^="https://studio.youtube.com/"]
+          )
+        )
+    )
   ) {
   display: none !important;
 }
