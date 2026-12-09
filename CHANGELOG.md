@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.1 (2026-12-09)
+
+- Background YouTube history sync reads only the days since its last completed
+  scan instead of your whole history on every run. Temporary YouTube errors
+  (HTTP 500 or 503) and stalled requests no longer interrupt a long scan, and
+  the next run catches up on anything a failed run missed. The manual
+  **YouTube history** sync still scans everything.
+- After the computer wakes up or while it is offline, YouTube history sync
+  waits a minute for the network before it starts.
+- **Hide More from YouTube in the sidebar** also hides YouTube Labs, Studio and
+  YouTube Kids links, and keeps sidebar sections that mix product links with
+  ordinary navigation.
+
+Extract the ZIP into the existing extension folder, reload it at
+`chrome://extensions`, and refresh open YouTube tabs. No new Supabase
+migrations are needed.
+
+[Full changelog](https://github.com/widike/youtube-watchmarker/compare/v1.4.0...v1.4.1)
+
 ## 1.4.0 (2026-12-05)
 
 - **SponsorBlock** adds automatic and manual skipping, timeline markers,
