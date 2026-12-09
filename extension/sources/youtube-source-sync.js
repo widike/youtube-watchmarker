@@ -20,6 +20,7 @@ export async function synchronizeYouTubeSource(
     includeVideos = false,
     historicalOnly = false,
     preview = false,
+    coveredBefore = 0,
     signal,
   },
 ) {
@@ -41,6 +42,11 @@ export async function synchronizeYouTubeSource(
   let failedCount = 0;
   const seenVideos = new Set();
   const previewIds = new Set();
+  // The feed is newest first: a page lying entirely in days that a completed
+  // scan already imported means no later page holds anything new.
+  const covered = (videos) =>
+    videos.some((video) => video.intTimestamp > 0) &&
+    videos.every((video) => !(video.intTimestamp >= coveredBefore));
   const store = async (videos) => {
     signal?.throwIfAborted();
     for (const video of videos) {
@@ -79,12 +85,12 @@ export async function synchronizeYouTubeSource(
   };
   try {
     signal?.throwIfAborted();
-    logger.info(`Starting full ${label} sync...`);
+    logger.info(`Starting ${label} sync...`);
     const html = await requestYouTubePage(url, label, signal);
     signal?.throwIfAborted();
     const initial = parsePage(html);
     await store(initial.videos);
-    let nextToken = initial.nextToken;
+    let nextToken = covered(initial.videos) ? null : initial.nextToken;
     const config = extractInnerTubeConfig(html);
     if (nextToken) {
       if (!config.apiKey || !config.context) {
@@ -94,7 +100,8 @@ export async function synchronizeYouTubeSource(
       }
     }
     const requestedTokens = new Set();
-    // Known videos never terminate the scan: older pages can contain database gaps.
+    // Known videos never terminate the scan: an interrupted scan leaves gaps
+    // in older pages. Only days covered by a completed scan end it early.
     while (nextToken) {
       signal?.throwIfAborted();
       if (requestedTokens.has(nextToken)) {
@@ -114,7 +121,7 @@ export async function synchronizeYouTubeSource(
       const parsed = parseContinuation(page);
       await store(parsed.videos);
       result.pagesFetched++;
-      nextToken = parsed.nextToken;
+      nextToken = covered(parsed.videos) ? null : parsed.nextToken;
     }
     if (preview) return await summarizeSource(previewIds, provider, { signal });
     if (failedCount)

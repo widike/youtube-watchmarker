@@ -32,9 +32,13 @@ export const handleYoutubeLookup = createHandler(
  */
 export const handleYoutubeSynchronize = createHandler(
   async () => {
-    const result = await Youtube.synchronize((progress) => {
-      logger.debug("YouTube sync progress:", progress);
-    });
+    // Background runs stop at days already imported; a request scans everything.
+    const result = await Youtube.synchronize(
+      (progress) => {
+        logger.debug("YouTube sync progress:", progress);
+      },
+      { full: true },
+    );
 
     const videoCount = result.videoCount ?? 0;
     return { response: result, videoCount };

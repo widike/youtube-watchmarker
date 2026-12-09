@@ -62,15 +62,17 @@ export class YoutubeManager extends VideoRecordStore {
     return synchronizeLikedVideos(this, null, { preview: true, signal });
   }
 
-  synchronize(onProgress = null) {
-    if (!this.historySyncPromise) {
-      this.historySyncPromise = synchronizeHistory(this, onProgress).finally(
-        () => {
-          this.historySyncPromise = null;
-        },
-      );
-    }
-    return this.historySyncPromise;
+  synchronize(onProgress = null, { full = false } = {}) {
+    const running = this.historySync;
+    if (running && (running.full || !full)) return running.promise;
+    // A requested full scan must not be answered by a shorter one in flight.
+    const promise = Promise.resolve(running?.promise.catch(() => {}))
+      .then(() => synchronizeHistory(this, onProgress, { full }))
+      .finally(() => {
+        if (this.historySync?.promise === promise) this.historySync = null;
+      });
+    this.historySync = { promise, full };
+    return promise;
   }
 
   synchronizeLikedVideos(onProgress = null) {

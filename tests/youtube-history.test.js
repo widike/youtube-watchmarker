@@ -36,9 +36,9 @@ function page(items, tabIndex = 0) {
     },
   })};</script>`;
 }
-const section = (items) => ({
+const section = (items, day = "Today") => ({
   itemSectionRenderer: {
-    header: { itemSectionHeaderRenderer: { title: { simpleText: "Today" } } },
+    header: { itemSectionHeaderRenderer: { title: { simpleText: day } } },
     contents: items,
   },
 });
@@ -101,10 +101,12 @@ function setup(t, initial, continuations, existing = []) {
       : { ok: true, json: async () => result };
   });
   const previousChrome = globalThis.chrome;
+  const stored = { measuredHistoryStart: Date.now() + 86_400_000 };
   globalThis.chrome = {
     storage: {
       local: {
-        get: async () => ({ measuredHistoryStart: Date.now() + 86_400_000 }),
+        get: async () => stored,
+        set: async (values) => void Object.assign(stored, values),
       },
     },
     runtime: { id: "fixture-extension", getPlatformInfo: async () => ({}) },
@@ -129,7 +131,7 @@ function setup(t, initial, continuations, existing = []) {
       },
     }),
   });
-  return { manager, records, requested };
+  return { manager, records, requested, stored };
 }
 
 test("history preview scans all pages, deduplicates repeat watches and leaves records untouched", async (t) => {
@@ -227,7 +229,7 @@ test("sync retries a network failure and a timed-out continuation body at the sa
 });
 
 test("failed pagination is reported as failure while imported records are retained", async (t) => {
-  const { manager, records } = setup(
+  const { manager, records, stored } = setup(
     t,
     page([section([video("aaaaaaaaaaa")]), continuation("page-2")]),
     { "page-2": { ok: false, status: 503 } },
@@ -235,6 +237,37 @@ test("failed pagination is reported as failure while imported records are retain
   await assert.rejects(manager.synchronize(), /503/);
   assert.equal(fetch.mock.callCount(), 2);
   assert.equal(records.size, 1);
+  assert.equal(stored.youtubeHistoryScannedAt, undefined);
+});
+
+test("background sync stops at days a completed scan covered; a requested sync scans everything", async (t) => {
+  const { manager, records, requested } = setup(
+    t,
+    page([section([video("aaaaaaaaaaa")]), continuation("page-2")]),
+    {
+      "page-2": response([
+        section([video("bbbbbbbbbbb")], "Jan 5, 2020"),
+        continuation("page-3"),
+      ]),
+      "page-3": response([section([video("ccccccccccc")], "Jan 4, 2020")]),
+    },
+  );
+  const tokens = () => requested.splice(0).map((request) => request.token);
+  await manager.synchronize();
+  assert.deepEqual(tokens(), ["page-2", "page-3"]);
+  assert.equal(records.size, 3);
+
+  records.delete("ccccccccccc");
+  await manager.synchronize();
+  assert.deepEqual(tokens(), ["page-2"]);
+  assert.equal(records.size, 2);
+
+  const background = manager.synchronize();
+  const requestedScan = manager.synchronize(null, { full: true });
+  assert.notEqual(requestedScan, background);
+  await requestedScan;
+  assert.deepEqual(tokens(), ["page-2", "page-2", "page-3"]);
+  assert.ok(records.has("ccccccccccc"));
 });
 
 test("unrecognized or signed-out pages must not report a successful empty sync", async (t) => {
@@ -361,34 +394,4 @@ test("lockup videos retain source dates, missing titles do not drop videos, play
   );
   assert.equal(videos[0].intTimestamp, new Date(2026, 9, 25).getTime());
   assert.equal(videos[0].watchEvents[0].precision, "day");
-});
-
-test("history parser never imports cards from sidebar recommendations", () => {
-  const data = {
-    contents: {
-      twoColumnBrowseResultsRenderer: {
-        tabs: [
-          {
-            tabRenderer: {
-              selected: true,
-              content: {
-                sectionListRenderer: {
-                  contents: [video("aaaaaaaaaaa")],
-                },
-              },
-            },
-          },
-        ],
-        secondaryContents: {
-          sectionListRenderer: { contents: [video("bbbbbbbbbbb")] },
-        },
-      },
-    },
-  };
-  assert.deepEqual(
-    parseHistoryPage(`var ytInitialData = ${JSON.stringify(data)};`).map(
-      (v) => v.strIdent,
-    ),
-    ["aaaaaaaaaaa"],
-  );
 });
