@@ -257,7 +257,14 @@ export class HistoryVirtualList {
           ? '<div class="history-undated-divider" role="separator" aria-label="Undated history"></div>'
           : `<ul class="video-list">${row.videos.map(({ video, index }) => videoCard(video, row.fullDate, Boolean(this.args.onDelete), index, this.totalCards)).join("")}</ul>`;
       if (node.markup !== html) {
+        // A popup row keeps its entry key while playback details arrive.
+        const updating = this.root && node.markup && row.videos;
+        const image = updating && node.querySelector("img[src]");
+        const focused = updating && node.querySelector(".video-link:focus");
         node.innerHTML = html;
+        if (image) node.querySelector("img")?.replaceWith(image);
+        if (focused)
+          node.querySelector(".video-link")?.focus({ preventScroll: true });
         node.markup = html;
       }
       node.dataset.index = item.index;

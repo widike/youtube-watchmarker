@@ -1,3 +1,4 @@
+import { newestFirst } from "./history-events.js";
 import { searchText } from "../shared/search-text.js";
 import { titleWords } from "../statistics/statistics-words.js";
 
@@ -33,21 +34,16 @@ export function queryHistory(
     const title = searchText(video.strTitle);
     return terms.every((term) => title.includes(term));
   });
-  const recent = (a, b) =>
-    (b.intTimestamp || 0) - (a.intTimestamp || 0) ||
-    String(a.entryId || a.strIdent).localeCompare(
-      String(b.entryId || b.strIdent),
-    );
   const comparators = {
-    newest: recent,
+    newest: newestFirst,
     oldest: (a, b) =>
       (a.intTimestamp || Infinity) - (b.intTimestamp || Infinity) ||
-      recent(a, b),
-    most: (a, b) => (b.intCount || 1) - (a.intCount || 1) || recent(a, b),
+      newestFirst(a, b),
+    most: (a, b) => (b.intCount || 1) - (a.intCount || 1) || newestFirst(a, b),
     title: (a, b) =>
       (a.strTitle || "").localeCompare(b.strTitle || "", undefined, {
         sensitivity: "base",
-      }) || recent(a, b),
+      }) || newestFirst(a, b),
   };
-  return matches.sort(comparators[sort] || recent);
+  return matches.sort(comparators[sort] || newestFirst);
 }

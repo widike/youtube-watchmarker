@@ -33,7 +33,7 @@ const loaded = () =>
   fixture.calls
     .filter((call) => call.action === "search-videos" && !call.query)
     .at(-1)?.offset || 0;
-import { verifyPopupHistory } from "./popup-history.browser.js";
+import { verifyPopupHistory, verifyPreview } from "./popup-history.browser.js";
 import { verifyGroupedHistory } from "./history-day-groups.browser.js";
 import * as syncView from "./history-sync-view.browser.js";
 let popupMetadata;
@@ -41,7 +41,7 @@ let popupMetadata;
 try {
   const popup = document.getElementById("idSearch_Results");
   await test("popup loads one batch and has no pagination controls", async () => {
-    await waitFor(() => ready(popup) && cardCount(popup) > 0);
+    await verifyPreview(popup, assert, waitFor);
     assert(fixture.calls.length === 1, "Popup fetched ahead before scrolling");
     assert(
       fixture.historyShownBeforeStatistics,

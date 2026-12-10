@@ -1,3 +1,4 @@
+import { readHistoryPreview } from "./history/history-preview.js";
 import { HistorySearchController } from "./ui/history-search-controller.js";
 import { HistoryVirtualList } from "./ui/history-virtual-list.js";
 import { runtimeClient } from "./ui/runtime-client.js";
@@ -40,14 +41,42 @@ class PopupPage {
     });
     const themeReady = theme.initialize();
     this.search.initialize();
-    await this.search.loadInitialResults();
+    const initial = this.search.loadInitialResults();
+    void this.showPreview(this.search.requestId);
+    await initial;
     this.statistics.initialize();
     await themeReady;
   }
 
+  async showPreview(requestId) {
+    let results;
+    try {
+      results = await readHistoryPreview(this.search.batchSize);
+    } catch {
+      // The database may not exist yet on first install.
+      return;
+    }
+    if (
+      !results.length ||
+      requestId !== this.search.requestId ||
+      !this.search.state.isSearching ||
+      this.search.state.currentQuery
+    )
+      return;
+    this.preview = results;
+    this.render({ state: this.search.state, results });
+  }
+
   render(args) {
+    const { isSearching, loadError, totalResults } = args.state;
+    if (args.reset || (!isSearching && !loadError)) this.preview = null;
     this.library.update({
       ...args,
+      ...(this.preview && {
+        results: this.preview,
+        state: { ...args.state, hasMore: true },
+        onDelete: null,
+      }),
       view: "list",
       sort: "newest",
       onReset: () => {
@@ -55,12 +84,18 @@ class PopupPage {
         else void this.openPage("sync");
       },
     });
-    const { totalResults } = args.state;
     document.getElementById("result-count").textContent =
-      `${totalResults.toLocaleString()} ${totalResults === 1 ? "entry" : "entries"}`;
+      isSearching || this.preview
+        ? ""
+        : `${totalResults.toLocaleString()} ${totalResults === 1 ? "entry" : "entries"}`;
     document.getElementById("clear-search").hidden = !this.query.value;
     document.getElementById("search-status").textContent =
-      `${totalResults.toLocaleString()} history entries found. ${args.results.length.toLocaleString()} loaded.`;
+      loadError ||
+      (isSearching
+        ? this.preview
+          ? "Showing recent watches. Loading history…"
+          : "Loading history…"
+        : `${totalResults.toLocaleString()} history entries found. ${args.results.length.toLocaleString()} loaded.`);
     document.getElementById("popup-feedback").hidden = true;
   }
 

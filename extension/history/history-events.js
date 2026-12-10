@@ -118,3 +118,9 @@ export function historyEntries(videos) {
     return entries;
   });
 }
+
+export const newestFirst = (a, b) =>
+  (b.intTimestamp || 0) - (a.intTimestamp || 0) ||
+  String(a.entryId || a.strIdent).localeCompare(
+    String(b.entryId || b.strIdent),
+  );

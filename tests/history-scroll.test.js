@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 
 const mockRuntime = `
 window.fixture = { calls: [], total: 420, failOffset: null, deleted: new Set(), errors: [], now: Date.now(), storageListeners: new Set() };
+fixture.searchReady = new Promise(resolve => { fixture.releaseSearch = resolve; });
 fixture.themeReady = new Promise(resolve => { fixture.releaseTheme = resolve; });
 window.addEventListener('error', (event) => fixture.errors.push(event.message));
 window.addEventListener('unhandledrejection', (event) => fixture.errors.push(String(event.reason?.stack || event.reason)));
@@ -19,16 +20,17 @@ chrome.runtime = { sendMessage: async (request) => {
   if (request.action === 'history-statistics') {
     fixture.historyShownBeforeStatistics = !!document.querySelector('.video-item');
     fixture.compactStatistics = request.compact;
-    return { success: true, statistics: (await import('/history-statistics.js')).summarizeHistory([]) };
+    return { success: true, statistics: (await import('/extension/history/history-statistics.js')).summarizeHistory([]) };
   }
   fixture.releaseTheme();
   fixture.calls.push(request);
+  await fixture.searchReady;
   if (request.action === 'search-delete') { fixture.deleted.add(request.videoId); return { success: true }; }
   if (request.offset === fixture.failOffset) return { success: false, error: 'offline' };
   const records = (fixture.prepended || []).concat(Array.from({ length: fixture.total }, (_, i) => ({
     strIdent: String(i).padStart(11, 'a'), strTitle: 'Video ' + i,
     intTimestamp: fixture.now - Math.floor(i / 40) * 86400000, intCount: i % 5 + 1,
-    watchPrecision: 'exact',
+    entryId: String(i).padStart(11, 'a') + ':watch' + i, watchPrecision: 'exact',
     ...(fixture.durationsReady ? { durationSeconds: 600 } : {}),
     ...(i < 2 ? { durationSeconds: i ? 14459 : 600,
       watchedMilliseconds: i ? 7565000 : 120000, watchedPercent: i ? 98 : 50 } : {})
@@ -57,6 +59,7 @@ test(
     const received = new Promise((resolve) => {
       finish = resolve;
     });
+    const thumbnails = Promise.withResolvers();
     const server = createServer(async (req, res) => {
       if (req.url === "/results") {
         let data = "";
@@ -70,7 +73,13 @@ test(
         res.end(mockRuntime);
         return;
       }
+      if (req.url === "/release-thumbnails") {
+        thumbnails.resolve();
+        res.end();
+        return;
+      }
       if (req.url.startsWith("/thumbnails/")) {
+        if (req.url.includes("/aaaaaaaaaa0/")) await thumbnails.promise;
         res.setHeader("Content-Type", "image/png");
         res.end(
           Buffer.from(
@@ -101,8 +110,12 @@ test(
             .replace(
               "<head>",
               '<head><script src="/mock-runtime.js"></script><script type="module" src="/tests/support/history-scroll.browser.js"></script>',
+            )
+            .replace(
+              'src="popup.js"',
+              'src="/tests/support/popup-preview.browser.js"',
             );
-        if (req.url === "/ui/history-library.js")
+        if (req.url === "/extension/ui/history-library.js")
           data = data
             .toString()
             .replace(

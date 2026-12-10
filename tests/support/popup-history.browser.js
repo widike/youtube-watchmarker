@@ -1,3 +1,51 @@
+export async function verifyPreview(popup, assert, waitFor) {
+  await waitFor(
+    () => popup.querySelector(".video-thumbnail img[src]"),
+    "No local preview",
+  );
+  const link = popup.querySelector(".video-link");
+  assert(
+    link.textContent.includes("Local 0"),
+    "Preview included deleted or corrected watches",
+  );
+  assert(link.href.endsWith("watch?v=aaaaaaaaaa0"), "Preview is not clickable");
+  assert(!link.querySelector("img").complete, "Thumbnail was not delayed");
+  assert(
+    !popup.querySelector(".video-delete"),
+    "Preview allowed deletion before search finished",
+  );
+  assert(!window.fixture.compactStatistics, "Preview waited for statistics");
+  const image = link.querySelector("img");
+  link.focus();
+  window.fixture.releaseSearch();
+  await waitFor(
+    () =>
+      popup.getAttribute("aria-busy") === "false" &&
+      popup.querySelector(".video-duration"),
+  );
+  assert(
+    popup.querySelector(".video-title").textContent === "Video 0",
+    "Full history did not replace preview",
+  );
+  assert(
+    !popup.textContent.includes("Local "),
+    "Preview leaked into full results",
+  );
+  assert(
+    document.activeElement === popup.querySelector(".video-link"),
+    "Preview lost keyboard focus",
+  );
+  assert(
+    image === popup.querySelector("img"),
+    "Preview restarted the thumbnail",
+  );
+  await fetch("/release-thumbnails");
+  await waitFor(
+    () => popup.querySelector("img")?.naturalWidth > 0,
+    "Thumbnail never loaded",
+  );
+}
+
 export function verifyPopupHistory(popup, assert) {
   const cards = [...popup.querySelectorAll(".video-item")];
   const first = cards[0];
