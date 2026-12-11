@@ -2,7 +2,7 @@ name: Deploy device verification
 
 on:
   push:
-    branches: [master]
+    branches: [main]
     paths:
       - extension/verification/**
       - .github/workflows/verification.yml
