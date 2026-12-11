@@ -20,7 +20,7 @@ const sender = {
 const event = (sessionId = "00000000-0000-4000-8000-000000000001") => ({
   videoId: id,
   sessionId,
-  reason: "progress",
+  reasons: ["progress"],
   watchedMilliseconds: 60_000,
   eventWatchedAt: Date.now(),
   title: "Grüße 😀",
@@ -70,7 +70,6 @@ export async function testPlaybackDurability({ test, database, open, assert }) {
       const minute = Math.floor((Date.now() - 120_000) / 60_000) * 60_000;
       const packet = {
         ...event(),
-        reasons: ["progress"],
         eventWatchedAt: minute,
         buckets: [
           { minute, from: minute, to: minute + 1000, milliseconds: 1000 },
@@ -110,7 +109,7 @@ export async function testPlaybackDurability({ test, database, open, assert }) {
     const { provider, tracker } = await setup(db);
     for (const reason of ["navigation", "progress", "rating"]) {
       const result = await tracker.recordWatch(
-        { ...event(), reason, watchedMilliseconds: 59_999 },
+        { ...event(), reasons: [reason], watchedMilliseconds: 59_999 },
         sender,
       );
       assert(result === null, "Sub-minute playback reported a saved watch");

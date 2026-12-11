@@ -43,10 +43,11 @@ export async function resolveCloudIdentity(
       throw new Error("The device session changed while checking its history");
     await storage.storeSession({ ...current, historyOwnerId: owner });
   }
+  if (bound === identity) return identity;
   const tx = db.transaction(META_STORE, "readwrite", { durability: "strict" });
   const done = transactionDone(tx);
   const store = tx.objectStore(META_STORE);
-  if (bound && bound !== identity) {
+  if (bound) {
     // Old cursors and repair receipts describe a different remote namespace.
     for (const key of [
       "downloadAfter",

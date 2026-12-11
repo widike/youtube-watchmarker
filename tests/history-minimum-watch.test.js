@@ -60,7 +60,7 @@ function setup(t) {
         sessionId,
         watchedMilliseconds,
         eventWatchedAt: Date.now() - 60_000,
-        reason: "progress",
+        reasons: ["progress"],
       },
       { tab: { id: 1, url }, frameId: 0, documentId: "doc" },
     );

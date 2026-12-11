@@ -1,3 +1,5 @@
+import { historyRevision } from "../../extension/history/history-event-storage.js";
+import { saveWatchTime } from "../../extension/history/watch-time-storage.js";
 import { DatabaseProviderFactory } from "../../extension/providers/database-provider-factory.js";
 import { credentialStorage } from "../../extension/providers/credential-storage.js";
 import { supabaseDatabaseProvider } from "../../extension/providers/supabase-database-provider.js";
@@ -100,15 +102,61 @@ export async function testCloudTraffic({ test, database, remote, assert }) {
         },
       ]);
       clock += 30_000;
+      const beforeEcho = historyRevision(db);
       const changed = await worker().performDeltaSync();
       assert(
         changed.success && uploads === 1 && changed.downloaded === 1,
         "Pending change did not bypass idle interval or downloaded unchanged records",
       );
+      assert(
+        changed.historyChanged === 0 && historyRevision(db) === beforeEcho,
+        "An echoed upload rewrote history or invalidated search",
+      );
       const idle = await worker().performDeltaSync();
       assert(
         idle.downloaded === 0 && idle.timeDownloaded === 0,
         "Idle sync repeated old download counts",
+      );
+      const minute = Math.floor((clock - 120_000) / 60_000) * 60_000;
+      await saveWatchTime(
+        db,
+        {
+          videoId: "abcdefghijk",
+          sessionId: crypto.randomUUID(),
+          watchedMilliseconds: 60_000,
+          eventWatchedAt: minute,
+          buckets: [
+            { minute, from: minute, to: minute + 60_000, milliseconds: 60_000 },
+          ],
+        },
+        { tab: { id: 1 }, frameId: 0 },
+        clock,
+      );
+      assert(
+        (await worker().getProviderStatus()).pending === 1,
+        "Time queue missing from status",
+      );
+      const time = await worker().performDeltaSync();
+      assert(
+        time.timeUploaded === 1 &&
+          time.timeDownloaded === 1 &&
+          time.timeChanged === 0,
+        "Time-only upload was missed or echoed as a change",
+      );
+
+      await cloud.importVideos([
+        { strIdent: "abcdefghijk", intTimestamp: 10, intCount: 2 },
+      ]);
+      const shared = worker();
+      const beforeForce = checks;
+      const poll = shared.performDeltaSync();
+      const forced = shared.performDeltaSync({ forceDownload: true });
+      assert(
+        poll === forced &&
+          (await forced).historyChanged === 1 &&
+          checks === beforeForce + 1 &&
+          historyRevision(db) > beforeEcho,
+        "Manual sync was swallowed by an idle poll or repeated the download",
       );
       offline = true;
       await saveVideos(db, [
@@ -118,6 +166,8 @@ export async function testCloudTraffic({ test, database, remote, assert }) {
       assert(
         !failed.success &&
           failed.downloaded === 0 &&
+          failed.historyChanged === 0 &&
+          failed.lastSuccess === (await forced).lastSuccess &&
           failed.retryAt === clock + 60_000,
         "Failure backoff was not saved",
       );

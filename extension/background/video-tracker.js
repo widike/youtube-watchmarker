@@ -5,11 +5,28 @@ import { cleanHistoryTitle } from "../sources/browser-history-parser.js";
 import { videoTitleRecovery } from "../shared/video-title-recovery.js";
 
 const { isVideoId, parseVideoId } = globalThis.YouTubeWatchmarkerVideo;
-export const LIVE_WATCH_CONDITIONS = {
+const LIVE_WATCH_CONDITIONS = {
   navigation: "idCondition_Brownav",
   progress: "idCondition_Youprog",
   rating: "idCondition_Yourating",
 };
+
+export async function watchEnabled(reasons) {
+  if (
+    !Array.isArray(reasons) ||
+    !reasons.length ||
+    reasons.length > Object.keys(LIVE_WATCH_CONDITIONS).length ||
+    reasons.some(
+      (reason) =>
+        typeof reason !== "string" ||
+        !Object.hasOwn(LIVE_WATCH_CONDITIONS, reason),
+    )
+  )
+    throw new Error("Invalid watch event");
+  const keys = reasons.map((reason) => LIVE_WATCH_CONDITIONS[reason]);
+  const settings = await chrome.storage.sync.get(keys);
+  return keys.some((key) => settings[key] === true);
+}
 
 /** Records one view per playback, regardless of how many detectors report it. */
 export class VideoTracker {
@@ -18,12 +35,11 @@ export class VideoTracker {
   }
 
   async recordWatch(request, sender) {
-    const { videoId, sessionId, reason } = request;
+    const { videoId, sessionId, reasons } = request;
     const tabId = sender?.tab?.id;
     if (
       !isVideoId(videoId) ||
       !/^[a-f0-9-]{36}$/i.test(sessionId || "") ||
-      !Object.hasOwn(LIVE_WATCH_CONDITIONS, reason) ||
       !Number.isInteger(tabId) ||
       tabId < 0 ||
       (sender.frameId !== undefined && sender.frameId !== 0) ||
@@ -37,10 +53,7 @@ export class VideoTracker {
       request.watchedMilliseconds < 60_000
     )
       return null;
-    const settings = await chrome.storage.sync.get(
-      LIVE_WATCH_CONDITIONS[reason],
-    );
-    if (settings[LIVE_WATCH_CONDITIONS[reason]] !== true) return null;
+    if (!(await watchEnabled(reasons))) return null;
 
     if (
       !Number.isSafeInteger(request.eventWatchedAt) ||

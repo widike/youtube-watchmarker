@@ -63,13 +63,6 @@ export async function pendingDurations(db, limit = 100) {
   );
 }
 
-export async function pendingDurationCount(db) {
-  const tx = db.transaction(META_STORE, "readonly");
-  return readRequest(
-    tx.objectStore(META_STORE).count(durationRange(DURATION_OUTBOX)),
-  );
-}
-
 export async function queueDurations(db, rows) {
   const tx = db.transaction(META_STORE, "readwrite", { durability: "strict" });
   const done = transactionDone(tx);

@@ -111,8 +111,15 @@
     });
   }
 
+  let currentUrl;
+  let currentVideoId;
   function getCurrentVideoId() {
-    return parseVideoIdFromUrl(window.location.href);
+    const href = window.location.href;
+    if (href !== currentUrl) {
+      currentUrl = href;
+      currentVideoId = parseVideoIdFromUrl(href);
+    }
+    return currentVideoId;
   }
 
   function isMainPlayer(player) {

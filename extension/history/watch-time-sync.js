@@ -42,8 +42,5 @@ export async function uploadPendingWatchTime(
     await acknowledgeWatchTime(db, entries);
     uploaded += entries.length;
   }
-  return {
-    uploaded,
-    complete: repairComplete && !(await pendingWatchTime(db, 1)).length,
-  };
+  return { uploaded, repairComplete };
 }

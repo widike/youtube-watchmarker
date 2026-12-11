@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { withWatchmarkerRefresh } from "../extension/background/watch-notifications.js";
+import {
+  withWatchmarkerRefresh,
+  notifySyncChanges,
+} from "../extension/background/watch-notifications.js";
 
 test("imports refresh thumbnails even when only partially successful", async (t) => {
   const oldChrome = globalThis.chrome;
@@ -23,22 +26,18 @@ test("imports refresh thumbnails even when only partially successful", async (t)
     /Partial import/,
   );
   assert.deepEqual(messages, [{ action: "youtube-refresh" }]);
-  await withWatchmarkerRefresh(async () => ({ downloaded: 0 }));
+  await notifySyncChanges({ downloaded: 4, historyChanged: 0, timeChanged: 0 });
   assert.equal(messages.length, 1);
-  await withWatchmarkerRefresh(async () => ({ downloaded: 4 }));
-  assert.equal(messages.length, 2);
-  await withWatchmarkerRefresh(async () => ({
-    downloaded: 0,
-    timeDownloaded: 1,
-  }));
-  await withWatchmarkerRefresh(async () => ({ success: false }), {
-    onlyDownloads: true,
+  assert.equal(revisions.length, 1);
+  await notifySyncChanges({ historyChanged: 0, timeChanged: 1 });
+  assert.equal(messages.length, 1);
+  assert.equal(revisions.length, 2);
+  await notifySyncChanges({
+    success: false,
+    historyChanged: 2,
+    timeChanged: 1,
   });
-  await withWatchmarkerRefresh(
-    async () => ({ downloaded: 0, timeDownloaded: 0 }),
-    { onlyDownloads: true },
-  );
-  assert.equal(messages.length, 3);
+  assert.equal(messages.length, 2);
   assert.equal(revisions.length, 3);
   assert(revisions.every((value) => value.watchmarker_history_revision));
 });

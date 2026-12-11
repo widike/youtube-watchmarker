@@ -100,9 +100,8 @@ export class IndexedDBProvider {
       throw new Error("Database not connected");
     }
 
-    return saveVideos(this.databaseManager.database, [video], {
-      source: true,
-    });
+    await saveVideos(this.databaseManager.database, [video], { source: true });
+    return true;
   }
 
   async recordPlayback(videoId, title, playbackId, metadata) {
@@ -178,7 +177,8 @@ export class IndexedDBProvider {
       return true;
     }
 
-    return saveVideos(this.databaseManager.database, videos);
+    await saveVideos(this.databaseManager.database, videos);
+    return true;
   }
 
   async close() {

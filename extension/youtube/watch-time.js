@@ -2,6 +2,7 @@
 
 (() => {
   const watchmarker = globalThis.YouTubeWatchmarkerContent;
+  const MAX_BUCKETS = 20;
   const MINUTE = 60_000;
   watchmarker.MINIMUM_WATCH_MILLISECONDS = MINUTE;
 
@@ -14,7 +15,7 @@
       this.lastFlush = 0;
     }
 
-    observe(player, type, session) {
+    observe(player, type, session, beforeFlush) {
       const now = this.clock();
       const wasQualified = session.watchedMilliseconds >= MINUTE;
       const previous = this.previous;
@@ -67,8 +68,10 @@
         (!wasQualified && session.watchedMilliseconds >= MINUTE) ||
         now - this.lastFlush >= 15_000 ||
         ["pause", "waiting", "seeking", "ended", "emptied"].includes(type)
-      )
+      ) {
+        beforeFlush?.();
         void this.flush();
+      }
     }
 
     add(session, from, to, milliseconds, media) {
@@ -105,11 +108,7 @@
         }
         snapshot.to = end;
         this.snapshots.set(key, snapshot);
-        this.pending.set(key, {
-          ...snapshot,
-          mediaRanges: snapshot.mediaRanges?.map((range) => [...range]),
-          milliseconds: Math.floor(snapshot.milliseconds),
-        });
+        this.pending.set(key, snapshot);
         start = end;
       }
     }
@@ -117,63 +116,97 @@
     reset(discardUnqualified = false) {
       this.previous = null;
       // Ads interrupt the meter, but only leaving/replaying ends the playback.
-      for (const [key, snapshot] of this.snapshots) {
-        if (!discardUnqualified) continue;
-        snapshot.session.closed = true;
-        if (
-          snapshot.session.watchedMilliseconds >= MINUTE &&
-          !snapshot.session.recordingDisabled
-        )
-          continue;
-        this.snapshots.delete(key);
-        this.pending.delete(key);
+      if (discardUnqualified) {
+        for (const [key, { session }] of this.snapshots) {
+          session.closed = true;
+          if (
+            session.watchedMilliseconds >= MINUTE &&
+            !session.recordingDisabled
+          )
+            continue;
+          this.snapshots.delete(key);
+          this.pending.delete(key);
+        }
       }
       void this.flush();
     }
 
-    async flush() {
-      if (this.sending) return;
-      this.sending = true;
-      this.lastFlush = this.clock();
-      try {
-        for (const [key, snapshot] of this.pending) {
-          if (!(snapshot.session.watchedMilliseconds >= MINUTE)) continue;
-          if (!snapshot.milliseconds) {
-            this.pending.delete(key);
-            continue;
-          }
+    async sendPending() {
+      const groups = new Map();
+      for (const [key, snapshot] of this.pending) {
+        const { session } = snapshot;
+        if (
+          session.recordingDisabled ||
+          !(session.watchedMilliseconds >= MINUTE)
+        )
+          continue;
+        if (snapshot.milliseconds < 1) {
+          this.pending.delete(key);
+          continue;
+        }
+        if (!groups.has(session)) groups.set(session, []);
+        groups.get(session).push(key);
+      }
+      for (const [session, keys] of groups) {
+        for (let i = 0; i < keys.length; i += MAX_BUCKETS) {
+          const batch = keys.slice(i, i + MAX_BUCKETS);
+          // Copy coverage only at send time. New samples can extend the same
+          // range while the worker is committing this batch.
+          const buckets = batch.map((key) => {
+            const { session: _session, ...bucket } = this.pending.get(key);
+            bucket.milliseconds = Math.floor(bucket.milliseconds);
+            if (bucket.mediaRanges)
+              bucket.mediaRanges = bucket.mediaRanges.map((range) => [
+                ...range,
+              ]);
+            return bucket;
+          });
+          const reasons = [...(session.reasons || [])];
           const response = await this.client.send({
             action: "youtube-watch-time",
-            videoId: snapshot.session.videoId,
-            sessionId: snapshot.session.sessionId,
-            watchedMilliseconds: snapshot.session.watchedMilliseconds,
-            eventWatchedAt: snapshot.session.eventWatchedAt,
-            reasons: [...(snapshot.session.reasons || [])],
-            title: snapshot.session.title,
-            buckets: [
-              {
-                minute: snapshot.minute,
-                milliseconds: snapshot.milliseconds,
-                from: snapshot.from,
-                to: snapshot.to,
-                ...(snapshot.durationSeconds > 0
-                  ? {
-                      durationSeconds: snapshot.durationSeconds,
-                      mediaRanges: snapshot.mediaRanges,
-                    }
-                  : {}),
-              },
-            ],
+            videoId: session.videoId,
+            sessionId: session.sessionId,
+            watchedMilliseconds: session.watchedMilliseconds,
+            eventWatchedAt: session.eventWatchedAt,
+            reasons,
+            title: session.title,
+            buckets,
           });
-          if (!response?.success) break;
-          snapshot.session.recordingDisabled =
-            response.recordingDisabled === true;
-          if (snapshot.session.recordingDisabled && !snapshot.session.closed)
-            continue;
-          if (this.pending.get(key) === snapshot) this.pending.delete(key);
+          if (!response?.success) return;
+          session.recordingDisabled =
+            response.recordingDisabled === true &&
+            reasons.length === (session.reasons?.size || 0);
+          if (response.recordingDisabled) {
+            if (session.closed && session.recordingDisabled)
+              for (const [key, snapshot] of this.pending)
+                if (snapshot.session === session) this.pending.delete(key);
+            break;
+          }
+          for (const [index, key] of batch.entries()) {
+            if (this.pending.get(key)?.to === buckets[index].to)
+              this.pending.delete(key);
+          }
         }
-      } catch {
-        // Keep cumulative snapshots for the next player event to retry.
+      }
+    }
+
+    flush() {
+      if (this.sending) this.flushRequested = true;
+      else this.sending = this.drain();
+      return this.sending;
+    }
+
+    async drain() {
+      try {
+        do {
+          this.flushRequested = false;
+          this.lastFlush = this.clock();
+          try {
+            await this.sendPending();
+          } catch {
+            // Keep cumulative snapshots for the next flush to retry.
+          }
+        } while (this.flushRequested);
       } finally {
         // An acknowledgement can arrive before a sample that still starts in
         // the previous minute. Keep its cumulative total until sampling passes it.
@@ -182,7 +215,7 @@
           if (minute + MINUTE <= nextSampleStart && !this.pending.has(key))
             this.snapshots.delete(key);
         }
-        this.sending = false;
+        this.sending = null;
       }
     }
   }

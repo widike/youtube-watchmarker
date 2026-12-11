@@ -48,8 +48,5 @@ export async function uploadPendingDurations(
     await acknowledgeDurations(db, entries);
     uploaded += rows.length;
   }
-  return {
-    uploaded,
-    complete: repairComplete && !(await pendingDurations(db, 1)).length,
-  };
+  return { uploaded, repairComplete };
 }

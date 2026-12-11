@@ -12,6 +12,7 @@ import { uploadPendingWatchTime } from "../history/watch-time-sync.js";
 import { uploadPendingDurations } from "../duration/duration-sync.js";
 import { mergeWatchTimes } from "../history/watch-time-replication.js";
 import { mergeDurations } from "../duration/duration-replication.js";
+import { hasPendingHistoryUploads } from "./pending-uploads.js";
 import { downloadChanges } from "./sync-window.js";
 
 // Watch dates never serve as sync watermarks: old imports are new server changes.
@@ -36,8 +37,12 @@ export class HistorySync {
   async run(state) {
     const deadline = this.now() + 20_000;
     let uploaded = 0;
-    let downloaded = 0;
-    let timeDownloaded = 0;
+    const downloads = {
+      downloaded: 0,
+      timeDownloaded: 0,
+      historyChanged: 0,
+      timeChanged: 0,
+    };
     try {
       // Seed pre-outbox installations once. Durable outboxes handle all later
       // changes; elapsed time is not evidence that the cloud lost every row.
@@ -91,8 +96,10 @@ export class HistorySync {
           "getVideoPage",
           "strIdent",
           async (rows) => {
-            await saveVideos(this.db, rows, { pending: false });
-            downloaded += rows.length;
+            downloads.historyChanged += await saveVideos(this.db, rows, {
+              pending: false,
+            });
+            downloads.downloaded += rows.length;
           },
         ],
         [
@@ -100,8 +107,8 @@ export class HistorySync {
           "getWatchTimePage",
           "snapshotId",
           async (rows) => {
-            await mergeWatchTimes(this.db, rows);
-            timeDownloaded += rows.length;
+            downloads.timeChanged += await mergeWatchTimes(this.db, rows);
+            downloads.timeDownloaded += rows.length;
           },
         ],
         [
@@ -133,44 +140,25 @@ export class HistorySync {
           now: this.now,
           deadline,
         });
+      // Playback can advance while downloads are in flight. Check all three
+      // queues in one transaction at the end, after applying remote changes.
       const complete =
         repairComplete &&
-        Object.values(results).every((result) => result.complete);
-      const pending = (await pendingVideos(this.db, 1)).length > 0;
-      const previous = (await readMetadata(this.db, "syncStatus")) || {};
-      const status = {
-        ...previous,
-        error: null,
+        time.repairComplete &&
+        durations.repairComplete &&
+        Object.values(results).every((result) => result.complete) &&
+        !(await hasPendingHistoryUploads(this.db));
+      return {
+        success: true,
+        ...downloads,
         uploaded,
-        downloaded,
         timeUploaded: time.uploaded,
-        timeDownloaded,
         durationsUploaded: durations.uploaded,
         durationsDownloaded: results.durations.downloaded,
-        inProgress:
-          !complete || pending || !time.complete || !durations.complete,
-        lastAttempt: this.now(),
-        lastSuccess:
-          complete && !pending && time.complete && durations.complete
-            ? this.now()
-            : previous.lastSuccess || 0,
+        inProgress: !complete,
       };
-      await writeMetadata(this.db, "syncStatus", status);
-      return { ...status, success: true };
     } catch (error) {
-      const previous = (await readMetadata(this.db, "syncStatus")) || {};
-      await writeMetadata(this.db, "syncStatus", {
-        ...previous,
-        error: error.message,
-        lastAttempt: this.now(),
-        inProgress: false,
-      });
-      return {
-        success: false,
-        error: error.message,
-        downloaded,
-        timeDownloaded,
-      };
+      return { success: false, error: error.message, ...downloads };
     }
   }
 }

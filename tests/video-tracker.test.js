@@ -9,7 +9,7 @@ const second = "00000000-0000-4000-8000-000000000002";
 const event = (reason, sessionId = first) => ({
   videoId: "aaaaaaaaaaa",
   title: "Grüße 😀 &amp; 東京",
-  reason,
+  reasons: [reason],
   sessionId,
   watchedMilliseconds: 60_000,
   eventWatchedAt: Date.now() - 60_000,
@@ -219,4 +219,22 @@ test("a report for a video the tab already left is rejected", async (t) => {
   const saved = await manager.lookup("aaaaaaaaaaa");
   assert.equal(saved.strTitle, event("progress").title);
   assert.equal(saved.intCount, 1);
+});
+
+test("one combined report honors any enabled signal and rejects unknown signals", async (t) => {
+  const { tracker, messages } = await setup(t, {
+    idCondition_Brownav: false,
+    idCondition_Youprog: false,
+  });
+  const request = { ...event("rating"), reasons: ["navigation", "progress"] };
+  assert.equal(await tracker.recordWatch(request, sender()), null);
+  request.reasons.push("rating");
+  assert.equal((await tracker.recordWatch(request, sender())).intCount, 1);
+  assert.equal(messages.length, 2, "one notification per tab");
+  for (const reasons of [[], ["rating", "invalid"], ["toString"], "rating"]) {
+    await assert.rejects(
+      tracker.recordWatch({ ...request, reasons }, sender()),
+      /Invalid watch event/,
+    );
+  }
 });

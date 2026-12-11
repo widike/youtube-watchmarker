@@ -61,8 +61,12 @@ export const handleYoutubeLikedVideos = createHandler(
 );
 
 export const handleYoutubeWatch = createHandler(
-  async (request, sender) => ({
-    data: await videoTracker.recordWatch(request, sender),
-  }),
+  async (request, sender) => {
+    const video = await videoTracker.recordWatch(request, sender);
+    if (!video) return { data: null };
+    // Marking a thumbnail needs only the summary, even after many rewatches.
+    const { strIdent, intTimestamp, intCount } = video;
+    return { data: { strIdent, intTimestamp, intCount } };
+  },
   { name: "handleYoutubeWatch" },
 );

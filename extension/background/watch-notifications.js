@@ -1,6 +1,6 @@
 import { logger } from "../shared/logger.js";
 
-export async function broadcastWatchState(message) {
+async function notifyHistoryView() {
   try {
     await chrome.storage.local.set({
       watchmarker_history_revision: crypto.randomUUID(),
@@ -8,6 +8,10 @@ export async function broadcastWatchState(message) {
   } catch (error) {
     logger.debug("History view notification unavailable:", error.message);
   }
+}
+
+export async function broadcastWatchState(message) {
+  await notifyHistoryView();
   try {
     const tabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" });
     await Promise.all(
@@ -24,22 +28,19 @@ export async function broadcastWatchState(message) {
   }
 }
 
+// Only changes to video records can affect YouTube thumbnails. Time-only
+// changes belong in the library, and echoed uploads need no invalidation.
+export async function notifySyncChanges({ historyChanged, timeChanged }) {
+  if (historyChanged) await broadcastWatchState({ action: "youtube-refresh" });
+  else if (timeChanged) await notifyHistoryView();
+}
+
 // Imports can partially succeed before failing. Refresh either way, without
 // making a successful history write depend on an open content-script recipient.
-export async function withWatchmarkerRefresh(
-  operation,
-  { onlyDownloads = false } = {},
-) {
-  let result;
+export async function withWatchmarkerRefresh(operation) {
   try {
-    result = await operation();
-    return result;
+    return await operation();
   } finally {
-    if (
-      result?.downloaded > 0 ||
-      result?.timeDownloaded > 0 ||
-      (!onlyDownloads && result?.downloaded === undefined)
-    )
-      await broadcastWatchState({ action: "youtube-refresh" });
+    await broadcastWatchState({ action: "youtube-refresh" });
   }
 }

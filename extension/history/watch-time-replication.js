@@ -11,10 +11,12 @@ const range = (prefix) => IDBKeyRange.bound(prefix, `${prefix}\uffff`);
 export async function mergeWatchTimes(db, rows, { pending = false } = {}) {
   const tx = db.transaction(META_STORE, "readwrite", { durability: "strict" });
   let abortReason;
+  let changed = 0;
   const done = transactionDone(tx, () => abortReason);
   try {
     putWatchTimes(tx, rows, {
       pending,
+      onChange: () => changed++,
       fail: (error) => {
         abortReason = error;
       },
@@ -24,9 +26,10 @@ export async function mergeWatchTimes(db, rows, { pending = false } = {}) {
     tx.abort();
   }
   await done;
+  return changed;
 }
 
-export function putWatchTimes(tx, rows, { pending, fail }) {
+export function putWatchTimes(tx, rows, { pending, fail, onChange }) {
   const store = tx.objectStore(META_STORE);
   for (const row of rows.map((row) => normalizeWatchTime(row))) {
     const key = `${TIME_PREFIX}${row.snapshotId}`;
@@ -37,6 +40,7 @@ export function putWatchTimes(tx, rows, { pending, fail }) {
         if (read.result && next.milliseconds === read.result.milliseconds)
           return;
         store.put(next, key);
+        onChange?.();
         if (pending)
           store.put(
             { revision: crypto.randomUUID(), row: next },
@@ -89,11 +93,6 @@ export async function pendingWatchTime(db, limit = 100) {
   return readRequest(
     tx.objectStore(META_STORE).getAll(range(TIME_OUTBOX), limit),
   );
-}
-
-export async function pendingWatchTimeCount(db) {
-  const tx = db.transaction(META_STORE, "readonly");
-  return readRequest(tx.objectStore(META_STORE).count(range(TIME_OUTBOX)));
 }
 
 export async function queueWatchTime(db, rows) {

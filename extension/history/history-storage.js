@@ -100,6 +100,7 @@ export async function saveVideos(
   { pending = true, source = false } = {},
 ) {
   const incomingVideos = mergeVideoData(videos);
+  let changed = 0;
   const tx = db.transaction(
     [DATABASE.STORE_NAME, OUTBOX_STORE, EVENT_STORE],
     "readwrite",
@@ -123,15 +124,17 @@ export async function saveVideos(
               previous,
               incoming,
             );
-            // Recheck source overlap inside the write transaction: playback
-            // may have arrived since the importer's earlier lookup.
+            // Imports can overlap a live play, and downloads can echo an
+            // upload. Compare inside the transaction so concurrent edits win.
+            // Outbox repair still needs to enqueue unchanged local records.
             if (
-              source &&
+              (source || !pending) &&
               previous &&
               JSON.stringify(normalizeVideo(previous)) === JSON.stringify(video)
             )
               return;
             putEventVideo(tx, video);
+            changed++;
             if (pending)
               outbox.put({
                 strIdent: video.strIdent,
@@ -147,7 +150,8 @@ export async function saveVideos(
       }
     };
   }
-  return done;
+  await done;
+  return changed;
 }
 
 export async function pendingVideos(db, limit = 100) {

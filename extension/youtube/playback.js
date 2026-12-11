@@ -65,7 +65,6 @@
         title: core.getCurrentVideoTitle(),
         watchedMilliseconds: 0,
         reasons: new Set(),
-        reports: new Map(),
       };
       return this.session;
     }
@@ -74,7 +73,7 @@
       if (this.navigating || !this.recordingEnabled()) return null;
       const videoId = core.getCurrentVideoId();
       if (!videoId) {
-        this.watchTime.reset(true);
+        if (this.session) this.watchTime.reset(true);
         this.session = null;
         this.endedPlayer = null;
         return null;
@@ -85,7 +84,7 @@
 
     refresh() {
       const session = this.currentSession();
-      if (session && !session.replay) void this.report("navigation");
+      if (session && !session.replay) void this.report("navigation", session);
     }
 
     retrySettings() {
@@ -107,15 +106,6 @@
         this.watchTime.reset();
         return;
       }
-      this.session.title = core.getCurrentVideoTitle() || this.session.title;
-      if (event.type === "ended") {
-        this.session.reasons.add("progress");
-        this.watchTime.observe(player, event.type, this.session);
-        this.endedPlayer = player;
-        if (player.ended && player.currentTime > 0)
-          void this.report("progress");
-        return;
-      }
       const loopRestarted =
         player.loop &&
         !player.seeking &&
@@ -126,46 +116,51 @@
         player.currentTime < 0.5 &&
         player.currentTime < this.session.lastTime;
       if (
+        event.type !== "ended" &&
         (this.endedPlayer === player || loopRestarted) &&
         !player.ended &&
         !player.paused
       ) {
         this.createSession(this.session.videoId, true);
       }
-      this.session.player = player;
-      this.session.lastTime = player.currentTime;
-      this.session.reasons.add("progress");
-      this.watchTime.observe(player, event.type, this.session);
-      void this.report("progress");
+      const session = this.session;
+      session.player = player;
+      session.lastTime = player.currentTime;
+      session.reasons.add("progress");
+      if (event.type === "ended") this.endedPlayer = player;
+      this.watchTime.observe(player, event.type, session, () => {
+        if (event.type !== "ended" || (player.ended && player.currentTime > 0))
+          void this.report("progress", session);
+      });
     }
 
-    async report(reason) {
-      const session = this.currentSession();
+    report(reason, session = this.currentSession()) {
       if (!session) return;
+      const newSignal = !session.reasons.has(reason);
       session.reasons.add(reason);
       if (session.watchedMilliseconds < watchmarker.MINIMUM_WATCH_MILLISECONDS)
         return;
-      const title = core.getCurrentVideoTitle() || session.title;
-      session.title = title;
-      if (reason === "rating") void this.watchTime.flush();
-      await Promise.all(
-        [...session.reasons].map((signal) =>
-          this.reportReason(session, signal, title),
-        ),
-      );
+      session.title = core.getCurrentVideoTitle() || session.title;
+      if (newSignal) {
+        session.recordingDisabled = false;
+        void this.watchTime.flush();
+      }
+
+      // All detectors describe the same play. Only a new title or a newly
+      // eligible detector needs another attempt after an acknowledgement.
+      if (session.reporting) return;
+      if (
+        session.reportedTitle === session.title &&
+        (session.recorded || session.reportedReasons === session.reasons.size)
+      )
+        return;
+      return this.sendReport(session);
     }
 
-    async reportReason(session, reason, title) {
-      // Title changes may improve metadata, but reuse the same playback ID.
-      const key = `${reason}:${title}`;
-      if (session.reports.has(key)) return session.reports.get(key);
-      const pending = this.sendReport(session, reason, title);
-      session.reports.set(key, pending);
-      const succeeded = await pending;
-      if (!succeeded) session.reports.delete(key);
-    }
-
-    async sendReport(session, reason, title) {
+    async sendReport(session) {
+      const { title } = session;
+      const reasons = [...session.reasons];
+      session.reporting = true;
       try {
         const response = await this.backgroundClient.send({
           action: "youtube-watch",
@@ -173,21 +168,29 @@
           sessionId: session.sessionId,
           watchedMilliseconds: session.watchedMilliseconds,
           eventWatchedAt: session.eventWatchedAt,
-          reason,
+          reasons,
           title,
         });
-        if (response?.success !== true) return false;
+        if (response?.success !== true) return;
+        session.reportedTitle = title;
+        session.reportedReasons = reasons.length;
         if (response.data?.strIdent === session.videoId) {
+          session.recorded = true;
           this.videoMarkerManager.updateWatchState(
             session.videoId,
             response.data.intTimestamp,
             response.data.intCount,
           );
         }
-        return true;
       } catch (error) {
         core.logError("Failed to record video playback", error);
-        return false;
+      } finally {
+        session.reporting = false;
+        if (
+          session.title !== title ||
+          (!session.recorded && session.reasons.size !== reasons.length)
+        )
+          void this.sendReport(session);
       }
     }
   }

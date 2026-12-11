@@ -66,6 +66,32 @@ export async function testWatchTimeSync({
       "Downloaded snapshots were uploaded as new plays",
     );
   });
+  await test("time recorded during a download keeps sync in progress until the newer snapshot is uploaded", async () => {
+    const db = await database();
+    const cloud = remote();
+    const page = cloud.getWatchTimePage;
+    await saveWatchTime(db, packet(1000), sender);
+    cloud.getWatchTimePage = async (...args) => {
+      cloud.getWatchTimePage = page;
+      await saveWatchTime(db, packet(2000), sender);
+      return page(...args);
+    };
+    const sync = new HistorySync(db, cloud);
+    const first = await sync.sync();
+    assert(
+      first.success && first.inProgress && first.timeChanged === 0,
+      "A stale echo hid the newer local measurement",
+    );
+    const second = await sync.sync();
+    assert(
+      second.success &&
+        !second.inProgress &&
+        second.timeUploaded === 1 &&
+        [...cloud.times.values()][0].milliseconds === 2000,
+      "Newer time did not reach the server",
+    );
+    db.close();
+  });
   await test("lost duration replies and database reopen retain retry obligations and newer snapshots", async () => {
     const cloud = remote();
     let db = await database();

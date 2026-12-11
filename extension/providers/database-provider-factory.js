@@ -2,8 +2,8 @@ import { supabaseDatabaseProvider } from "./supabase-database-provider.js";
 import { credentialStorage } from "./credential-storage.js";
 import { IndexedDBProvider } from "./indexeddb-provider.js";
 import { HistorySync } from "./provider-sync.js";
-import { pendingWatchTimeCount } from "../history/watch-time-replication.js";
-import { pendingDurationCount } from "../duration/duration-replication.js";
+import { hasPendingUploads, pendingUploadCount } from "./pending-uploads.js";
+import { notifySyncChanges } from "../background/watch-notifications.js";
 import { DurationStorage } from "../duration/duration-storage.js";
 import { resolveCloudIdentity } from "./cloud-identity.js";
 import { shouldSync, scheduleSync } from "./cloud-sync-schedule.js";
@@ -95,65 +95,67 @@ export class DatabaseProviderFactory {
     ));
   }
 
-  performDeltaSync(options = {}) {
-    if (!this.running)
-      this.running = this.performScheduledSync(options).finally(() => {
+  performDeltaSync({ forceDownload = false } = {}) {
+    // A manual request can join a worker startup poll while it is still
+    // deciding whether to skip this run.
+    if (!this.running) {
+      this.request = { forceDownload };
+      this.running = this.performScheduledSync(this.request).finally(() => {
         this.running = null;
       });
+    } else if (forceDownload) this.request.forceDownload = true;
     return this.running;
   }
 
-  async performScheduledSync({ forceDownload = false } = {}) {
+  async performScheduledSync(request) {
     const db = this.databaseManager.database;
+    const session = await credentialStorage.getSession();
+    const empty = {
+      downloaded: 0,
+      timeDownloaded: 0,
+      historyChanged: 0,
+      timeChanged: 0,
+    };
+    if (!session) return { success: true, ...empty };
     const previous = (await readMetadata(db, "syncStatus")) || {};
-    if (!(await this.isConfigured()))
-      return { success: true, downloaded: 0, timeDownloaded: 0 };
-    const pending =
-      (await readRequest(
-        db
-          .transaction(OUTBOX_STORE, "readonly")
-          .objectStore(OUTBOX_STORE)
-          .count(),
-      )) +
-      (await pendingWatchTimeCount(db)) +
-      (await pendingDurationCount(db)) +
-      (await getBlockedVideoStore().pendingRecords()).length;
-    if (
-      !shouldSync(previous, { now: Date.now(), pending, force: forceDownload })
-    )
-      return {
-        ...previous,
-        downloaded: 0,
-        timeDownloaded: 0,
-        success: !previous.error,
-      };
+    const now = Date.now();
+    // Only check queues during the idle interval. A due poll runs regardless
+    // of pending writes, and a failed poll must respect its retry deadline.
+    if (!shouldSync(previous, { now, force: request.forceDownload })) {
+      const pending =
+        shouldSync(previous, { now, pending: true }) &&
+        (await hasPendingUploads(db));
+      if (!pending && !request.forceDownload)
+        return { ...previous, ...empty, success: !previous.error };
+    }
+
     let result;
     try {
-      result = await this.performCloudSync();
+      result = await this.performCloudSync(session);
     } catch (error) {
       result = { success: false, error: error.message, inProgress: false };
     }
+    // Identity resolution may have cleared checkpoints for a previous owner.
+    // Publish one status only after both history and blocked videos settle.
+    const finished = Date.now();
     const status = {
-      ...((await readMetadata(db, "syncStatus")) || {}),
+      ...empty,
       ...result,
-      downloaded: result.downloaded ?? 0,
-      timeDownloaded: result.timeDownloaded ?? 0,
-      ...scheduleSync(previous, result, Date.now()),
+      lastSuccess:
+        result.success && !result.inProgress
+          ? finished
+          : (await readMetadata(db, "syncStatus"))?.lastSuccess || 0,
+      ...scheduleSync(previous, result, finished),
     };
+    await notifySyncChanges(status);
     await writeMetadata(db, "syncStatus", status);
     return status;
   }
 
-  async performCloudSync() {
-    const [configuration, session] = await Promise.all([
-      credentialStorage.getConfiguration(),
-      credentialStorage.getSession(),
-    ]);
-    if (!configuration || !session)
-      return {
-        success: false,
-        error: "Connect to sync your history across devices.",
-      };
+  async performCloudSync(session) {
+    const configuration = await credentialStorage.getConfiguration();
+    if (!configuration)
+      throw new Error("Connect to sync your history across devices.");
     const state = await supabaseDatabaseProvider.getSyncState();
     // A successful incremental-state RPC verifies the deployed schema without
     // repeating the manual setup probes after every worker restart.
@@ -166,8 +168,6 @@ export class DatabaseProviderFactory {
       credentialStorage,
       state.owner,
     );
-    const previous =
-      (await readMetadata(this.databaseManager.database, "syncStatus")) || {};
     const [history, blocks] = await Promise.allSettled([
       this.sync.sync({ state }),
       this.blockedVideoSync.sync({ state }),
@@ -185,23 +185,15 @@ export class DatabaseProviderFactory {
       ]
         .filter(Boolean)
         .join("; ") || null;
-    const status = {
-      ...((await readMetadata(this.databaseManager.database, "syncStatus")) ||
-        {}),
+    return {
+      ...result,
       error,
-      downloaded: result.downloaded ?? 0,
-      timeDownloaded: result.timeDownloaded ?? 0,
+      success: result.success === true && !error,
       inProgress: Boolean(
         result.inProgress ||
           (blocks.status === "fulfilled" && !blocks.value.complete),
       ),
-      lastSuccess:
-        !error && blocks.status === "fulfilled" && blocks.value.complete
-          ? result.lastSuccess
-          : previous.lastSuccess || 0,
     };
-    await writeMetadata(this.databaseManager.database, "syncStatus", status);
-    return { ...result, ...status, success: result.success === true && !error };
   }
 
   async syncVideoDeletion(videoId) {
@@ -235,25 +227,17 @@ export class DatabaseProviderFactory {
   }
 
   async getProviderStatus() {
-    const tx = this.databaseManager.database.transaction(
-      OUTBOX_STORE,
-      "readonly",
-    );
-    const pending = await readRequest(tx.objectStore(OUTBOX_STORE).count());
-    const configured = await this.isConfigured();
-    const status = await readMetadata(
-      this.databaseManager.database,
-      "syncStatus",
-    );
+    const db = this.databaseManager.database;
+    const [pending, configured, status] = await Promise.all([
+      pendingUploadCount(db),
+      this.isConfigured(),
+      readMetadata(db, "syncStatus"),
+    ]);
     return {
       ...status,
       configured,
+      pending,
       ...(configured ? {} : { error: null, inProgress: false }),
-      pending:
-        pending +
-        (await pendingWatchTimeCount(this.databaseManager.database)) +
-        (await pendingDurationCount(this.databaseManager.database)) +
-        (await getBlockedVideoStore().pendingRecords()).length,
     };
   }
 }

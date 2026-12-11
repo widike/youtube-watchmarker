@@ -150,7 +150,8 @@ test("minute boundaries split actual elapsed time and lost replies retain idempo
   assert.equal(meter.pending.size, 0);
   assert.equal(messages[0].buckets[0].milliseconds, 2000);
   assert.equal(messages[1].buckets[0].milliseconds, 2000);
-  assert.equal(messages[2].buckets[0].milliseconds, 3000);
+  assert.equal(messages.length, 2);
+  assert.equal(messages[1].buckets[1].milliseconds, 3000);
   assert.equal(messages[0].sessionId, messages[1].sessionId);
 });
 
@@ -243,4 +244,55 @@ test("duration aggregates periods, local day/hour buckets, deleted videos, and c
   const noTime = summarizeHistory([], { now });
   assert.equal(noTime.time.first, null);
   assert.equal(noTime.time.selected, 0);
+});
+
+test("an overlapping final flush saves newer coverage after the first acknowledgement", async () => {
+  const { meter, messages, client, session } = setup();
+  const reply = Promise.withResolvers();
+  client.send = async (message) => {
+    messages.push(message);
+    return reply.promise;
+  };
+  meter.add(session, now, now + 1000, 1000, {
+    from: 0,
+    to: 1,
+    durationSeconds: 100,
+  });
+  const first = meter.flush();
+  meter.add(session, now + 1000, now + 2000, 1000, {
+    from: 1,
+    to: 2,
+    durationSeconds: 100,
+  });
+  meter.reset(true);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].buckets[0].mediaRanges[0][1], 1);
+  reply.resolve({ success: true });
+  await first;
+  assert.equal(messages.length, 2);
+  assert.equal(messages[1].buckets[0].milliseconds, 2000);
+  assert.equal(messages[1].buckets[0].mediaRanges[0][1], 2);
+  assert.equal(meter.pending.size, 0);
+});
+
+test("backlogged minutes stay within the worker limit and never cross playbacks", async () => {
+  const { meter, messages, session } = setup();
+  const other = {
+    ...session,
+    sessionId: crypto.randomUUID(),
+    videoId: "bbbbbbbbbbb",
+  };
+  meter.add(session, now - 21 * 60_000, now, 21 * 60_000);
+  meter.add(other, now - 1000, now, 1000);
+  await meter.flush();
+  assert.deepEqual(
+    messages.map(({ buckets }) => buckets.length),
+    [20, 1, 1],
+  );
+  assert.deepEqual(
+    messages.map(({ sessionId }) => sessionId),
+    [session.sessionId, session.sessionId, other.sessionId],
+  );
+  for (const message of messages) validateWatchTime(message, sender, now);
+  assert.equal(meter.pending.size, 0);
 });

@@ -69,20 +69,25 @@ test("opening, rating, and 59.999 seconds save nothing; 60 seconds records once"
   assert.equal(messages.length, 0);
   assert.equal(marks.length, 0);
   await watch(1);
-  assert.equal(reports().length, 3);
+  assert.equal(reports().length, 1);
   assert.equal(new Set(reports().map(({ sessionId }) => sessionId)).size, 1);
   assert.ok(
     reports().every(
       ({ watchedMilliseconds }) => watchedMilliseconds === 60_000,
     ),
   );
+  assert.deepEqual(
+    [...reports()[0].reasons],
+    ["navigation", "rating", "progress"],
+  );
+  assert.equal(marks.length, 1);
   assert.deepEqual(marks[0], ["aaaaaaaaaaa", 100, 3]);
   assert.equal(
     messages.filter(({ action }) => action === "youtube-watch-time").length,
     1,
   );
   await watch(10_000);
-  assert.equal(reports().length, 3);
+  assert.equal(reports().length, 1);
 });
 
 test("title changes reuse the qualified playback ID", async () => {
@@ -131,8 +136,9 @@ test("an ad interruption preserves actual viewing without counting ad time", asy
   const measured = messages.filter(
     ({ action }) => action === "youtube-watch-time",
   );
+  assert.equal(measured.length, 1);
   assert.equal(
-    measured.reduce((sum, { buckets }) => sum + buckets[0].milliseconds, 0),
+    measured[0].buckets.reduce((sum, bucket) => sum + bucket.milliseconds, 0),
     60_000,
   );
   assert.equal(tracker.session.watchedMilliseconds, 60_000);
@@ -294,4 +300,66 @@ test("same-video URL changes retain time; leaving and returning requires a new m
   assert.ok(reports().every(({ sessionId }) => sessionId === first));
   await watch(1000);
   assert.ok(reports().some(({ sessionId }) => sessionId !== first));
+});
+
+test("steady playback samples time without looking up titles on every event", async () => {
+  const { watchmarker, emit, watch, reports, tracker } = setup();
+  let reads = 0;
+  watchmarker.core.getCurrentVideoTitle = () => {
+    reads++;
+    return "Playing";
+  };
+  await emit("playing");
+  for (let i = 0; i < 360; i++) await watch(250);
+  assert.ok(reads <= 5, `Looked up title ${reads} times`);
+  assert.equal(tracker.session.watchedMilliseconds, 90_000);
+  assert.equal(reports().length, 1);
+  await tracker.report("rating");
+  assert.equal(reports().length, 1);
+});
+
+test("a later rating enables a disabled play and saves accumulated minutes once", async () => {
+  const { tracker, emit, watch, messages, reports } = setup();
+  const send = tracker.backgroundClient.send;
+  tracker.backgroundClient.send = async (message) => {
+    if (message.reasons.includes("rating")) return send(message);
+    messages.push(message);
+    return { success: true, recordingDisabled: true };
+  };
+  await emit("playing");
+  await watch(100_000);
+  assert.equal(messages.length, 2);
+  await tracker.report("rating");
+  assert.equal(reports().length, 2);
+  const time = messages.filter(
+    (message) => message.action === "youtube-watch-time",
+  );
+  assert.equal(time.length, 2);
+  assert.deepEqual(
+    [...time[1].buckets].map((bucket) => bucket.milliseconds),
+    [60_000, 40_000],
+  );
+  assert.equal(tracker.watchTime.pending.size, 0);
+});
+
+test("a title arriving during a watch request is sent after the first reply", async () => {
+  const { tracker, emit, watch, messages, reports, document } = setup();
+  const reply = Promise.withResolvers();
+  const send = tracker.backgroundClient.send;
+  tracker.backgroundClient.send = async (message) => {
+    if (message.action !== "youtube-watch" || reports().length)
+      return send(message);
+    messages.push(message);
+    return reply.promise;
+  };
+  await emit("playing");
+  await watch(60_000);
+  document.title = "Updated - YouTube";
+  tracker.refresh();
+  assert.equal(reports().length, 1);
+  reply.resolve({ success: true, data: { strIdent: tracker.session.videoId } });
+  await new Promise(setImmediate);
+  assert.equal(reports().length, 2);
+  assert.equal(reports()[1].title, "Updated");
+  assert.equal(reports()[1].sessionId, reports()[0].sessionId);
 });
