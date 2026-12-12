@@ -30,3 +30,13 @@ export async function getSyncPage(provider, collection, after, limit, window) {
   );
   return response.json();
 }
+
+export async function upsertRows(provider, table, conflict, rows) {
+  const path = table + "?on_conflict=user_id," + conflict;
+  const batchSize = 100;
+  for (let start = 0; start < rows.length; start += batchSize) {
+    const batch = rows.slice(start, start + batchSize);
+    await provider.makeRequest("POST", path, batch);
+  }
+  return true;
+}

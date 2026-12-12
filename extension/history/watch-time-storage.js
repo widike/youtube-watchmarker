@@ -1,3 +1,4 @@
+import { validInterval, validateCoverage } from "./watch-time-records.js";
 import {
   watchTimeForVideos,
   watchTimePage,
@@ -6,7 +7,7 @@ import {
 import { EVENT_STORE } from "./history-event-storage.js";
 import { META_STORE, readRequest, transactionDone } from "./history-storage.js";
 import { DATABASE } from "../shared/constants.js";
-import "../shared/video-identity.js";
+import { isValidVideoId } from "../shared/validation.js";
 
 const MINUTE = 60_000;
 
@@ -21,7 +22,7 @@ export function validateWatchTime(request, sender, now = Date.now()) {
     sender.documentId.length > 0 &&
     ["cached", "pending_deletion"].includes(sender.documentLifecycle);
   if (
-    !globalThis.YouTubeWatchmarkerVideo.isVideoId(request.videoId) ||
+    !isValidVideoId(request.videoId) ||
     !/^[a-f0-9-]{36}$/i.test(request.sessionId || "") ||
     !Number.isInteger(sender?.tab?.id) ||
     sender.tab.id < 0 ||
@@ -39,39 +40,13 @@ export function validateWatchTime(request, sender, now = Date.now()) {
   const minutes = new Set();
   for (const bucket of request.buckets) {
     if (
-      bucket.mediaRanges !== undefined &&
-      (!Number.isFinite(bucket.durationSeconds) ||
-        bucket.durationSeconds <= 0 ||
-        !Array.isArray(bucket.mediaRanges) ||
-        bucket.mediaRanges.length > 500 ||
-        bucket.mediaRanges.some(
-          (range) =>
-            !Array.isArray(range) ||
-            range.length !== 2 ||
-            !range.every(Number.isFinite) ||
-            range[0] < 0 ||
-            range[1] <= range[0] ||
-            range[1] > bucket.durationSeconds,
-        ))
-    )
-      throw new Error("Invalid playback coverage");
-    if (
+      !validInterval(bucket) ||
       minutes.has(bucket.minute) ||
-      !Number.isSafeInteger(bucket.minute) ||
-      bucket.minute <= 0 ||
-      bucket.minute % MINUTE ||
       bucket.minute > now ||
-      !Number.isSafeInteger(bucket.milliseconds) ||
-      bucket.milliseconds <= 0 ||
-      bucket.milliseconds > MINUTE ||
-      !Number.isSafeInteger(bucket.from) ||
-      !Number.isSafeInteger(bucket.to) ||
-      bucket.from < bucket.minute ||
-      bucket.to > bucket.minute + MINUTE ||
-      bucket.to > now + 2000 ||
-      bucket.to - bucket.from < bucket.milliseconds
+      bucket.to > now + 2000
     )
       throw new Error("Invalid playback time interval");
+    validateCoverage(bucket);
     minutes.add(bucket.minute);
   }
 }

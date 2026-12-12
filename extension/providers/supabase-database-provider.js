@@ -2,7 +2,11 @@ import { credentialStorage } from "./credential-storage.js";
 import { supabaseAuthClient } from "./supabase-auth-client.js";
 import { mergeVideoData, normalizeVideo } from "../history/history-records.js";
 import { uploadWatchEvents } from "./supabase-watch-events.js";
-import { getSyncPage, getSyncState } from "./supabase-sync-pages.js";
+import {
+  getSyncPage,
+  getSyncState,
+  upsertRows,
+} from "./supabase-sync-pages.js";
 
 import { uploadWatchTime, downloadWatchTime } from "./supabase-watch-time.js";
 import { uploadDurations, downloadDurations } from "./supabase-durations.js";
@@ -32,12 +36,7 @@ export class SupabaseDatabaseProvider {
     this.isConnected = false;
   }
 
-  async makeRequest(
-    method,
-    path,
-    body,
-    prefer = "resolution=merge-duplicates,return=minimal",
-  ) {
+  async makeRequest(method, path, body) {
     const configuration = await credentialStorage.getConfiguration();
     if (!configuration) throw new Error("Connect this device to sync first.");
     let token = await supabaseAuthClient.getAccessToken();
@@ -48,7 +47,7 @@ export class SupabaseDatabaseProvider {
           apikey: configuration.publishableKey,
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
-          Prefer: prefer,
+          Prefer: "resolution=merge-duplicates,return=minimal",
           "Cache-Control": "no-cache",
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -112,12 +111,6 @@ export class SupabaseDatabaseProvider {
     }
   }
 
-  async testConnection() {
-    return this.init();
-  }
-  async checkTableExists() {
-    return (await this.checkTableStatus()).exists;
-  }
   async close() {
     this.isConnected = false;
   }
@@ -134,11 +127,7 @@ export class SupabaseDatabaseProvider {
       int_deleted_at: video.intDeletedAt,
       int_imported_count: video.intImportedCount,
     }));
-    await this.makeRequest(
-      "POST",
-      `${TABLE}?on_conflict=user_id,str_ident`,
-      rows,
-    );
+    await upsertRows(this, TABLE, "str_ident", rows);
     // The outbox is acknowledged only after both summary and events succeed.
     // A failed second request is retried with the same immutable event IDs.
     await uploadWatchEvents(this, records);
@@ -162,10 +151,6 @@ export class SupabaseDatabaseProvider {
   }
   async getWatchTimePage(after, limit, window) {
     return downloadWatchTime(this, after, limit, window);
-  }
-
-  async putVideo(video) {
-    return this.importVideos([video]);
   }
 
   async getSyncState() {

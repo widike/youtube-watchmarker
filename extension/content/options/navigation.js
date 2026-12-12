@@ -8,8 +8,9 @@ export function initializeNavigation() {
     sponsorblock: "SponsorBlock",
   };
   const showSection = () => {
-    const section =
-      location.hash.slice(1) in sections ? location.hash.slice(1) : "history";
+    const section = Object.hasOwn(sections, location.hash.slice(1))
+      ? location.hash.slice(1)
+      : "history";
     document.querySelectorAll(".app-panel").forEach((panel) => {
       panel.hidden = panel.id !== `panel-${section}`;
     });

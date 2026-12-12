@@ -38,7 +38,7 @@ export async function recoverMissedPlaybacks(manager, rows, now = Date.now()) {
   const plays = measuredPlaybacks(rows, now);
   for (let offset = 0; offset < plays.length; offset += 500) {
     const batch = plays.slice(offset, offset + 500);
-    const known = await manager.getProvider().knownPlaybackEvents(batch);
+    const known = await manager.provider.knownPlaybackEvents(batch);
     for (const [index, play] of batch.entries()) {
       if (known[index]) continue;
       try {

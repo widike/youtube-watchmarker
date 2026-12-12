@@ -40,7 +40,7 @@ export async function verifyImportedWeek(assert, waitFor) {
   const root = document.createElement("section");
   root.innerHTML =
     "<div data-stats-periods></div><div data-stats-content></div><p data-stats-status></p>";
-  const provider = new IndexedDBProvider({ database: db, isInitialized: true });
+  const provider = new IndexedDBProvider({ database: db });
   const controller = new StatisticsController({
     root,
     client: {

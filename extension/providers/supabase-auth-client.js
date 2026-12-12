@@ -166,27 +166,6 @@ export class SupabaseAuthClient {
     }
     return session.accessToken;
   }
-
-  async testSession() {
-    const configuration = await this.getConfiguration();
-    const accessToken = await this.getAccessToken();
-    const response = await fetch(`${configuration.supabaseUrl}/auth/v1/user`, {
-      signal: AbortSignal.timeout(10_000),
-      headers: {
-        apikey: configuration.publishableKey,
-        Authorization: `Bearer ${accessToken}`,
-        "X-Client-Info": "youtube-watchmarker-extension",
-      },
-    });
-
-    if (!response.ok) {
-      if (response.status === 401) await credentialStorage.clearSession();
-      throw new Error(
-        `Sync connection check failed (HTTP ${response.status}).`,
-      );
-    }
-    return response.json();
-  }
 }
 
 export const supabaseAuthClient = new SupabaseAuthClient();

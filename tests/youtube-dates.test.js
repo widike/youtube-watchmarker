@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseYouTubeDateText } from "../extension/sources/youtube-dates.js";
-import { parseHistoryPage } from "../extension/sources/youtube-parser.js";
+import { parseHistoryPage } from "../extension/sources/youtube-history-parser.js";
 
 const page = (contents) =>
   `<script>var ytInitialData = ${JSON.stringify({

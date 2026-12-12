@@ -14,20 +14,17 @@ function errorMessage(error) {
     : "An unexpected error occurred";
 }
 
-export const ErrorUtils = {
-  createErrorResponse(error) {
-    return {
-      success: false,
-      error: errorMessage(error),
-      code: typeof error?.code === "string" ? error.code : "ERROR",
-    };
-  },
+export function createErrorResponse(error) {
+  return {
+    success: false,
+    error: errorMessage(error),
+    code: typeof error?.code === "string" ? error.code : "ERROR",
+  };
+}
 
-  handleDatabaseError(error, operation) {
-    return {
-      success: false,
-      error: `Database ${operation} failed: ${errorMessage(error)}`,
-      code: "DATABASE_ERROR",
-    };
-  },
-};
+export class DatabaseError extends Error {
+  constructor(operation, cause) {
+    super(`Database ${operation} failed: ${errorMessage(cause)}`, { cause });
+    this.code = "DATABASE_ERROR";
+  }
+}

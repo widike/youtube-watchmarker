@@ -17,6 +17,5 @@ export function synchronizeLikedVideos(
     label: "YouTube liked videos",
     parsePage: parseLikedVideosResponse,
     parseContinuation: parseLikedVideosContinuation,
-    includeVideos: true,
   });
 }

@@ -1,3 +1,4 @@
+import { upsertRows } from "./supabase-sync-pages.js";
 const TABLE = "/youtube_watch_events";
 const quote = (value) =>
   `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
@@ -13,14 +14,7 @@ export async function uploadWatchEvents(provider, videos) {
       observed_deletion: event.observedDeletion,
     })),
   );
-  for (let i = 0; i < events.length; i += 100) {
-    await provider.makeRequest(
-      "POST",
-      `${TABLE}?on_conflict=user_id,str_ident,event_id`,
-      events.slice(i, i + 100),
-      "resolution=merge-duplicates,return=minimal",
-    );
-  }
+  await upsertRows(provider, TABLE, "str_ident,event_id", events);
 }
 
 export async function downloadWatchEvents(provider, videos) {

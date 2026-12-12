@@ -5,11 +5,8 @@ import {
   mergeVideoData,
   normalizeVideo,
 } from "../extension/history/history-records.js";
-import { databaseProviderFactory } from "../extension/providers/database-provider-factory.js";
-import {
-  handleDatabaseExport,
-  handleDatabaseImport,
-} from "../extension/handlers/database-handlers.js";
+import { localHistory } from "../extension/providers/indexeddb-provider.js";
+import { extensionMessages } from "./support/extension-messages.js";
 
 const video = {
   strIdent: "abcdefghijk",
@@ -102,24 +99,23 @@ test("rejects invalid files, envelopes, records and encoded UTF-8", () => {
 function importProvider(t, initial = []) {
   let stored = mergeVideoData(initial);
   const writes = [];
-  t.mock.method(databaseProviderFactory, "getCurrentProvider", () => ({
-    getAllVideos: async () => stored,
-    importVideos: async (rows) => {
-      writes.push(rows);
-      stored = mergeVideoData(stored, rows);
-    },
-  }));
+  t.mock.method(localHistory, "getAllVideos", async () => stored);
+  t.mock.method(localHistory, "importVideos", async (rows) => {
+    writes.push(rows);
+    stored = mergeVideoData(stored, rows);
+  });
   return { writes, read: () => stored };
 }
 
 test("both formats merge into existing history and repeated imports are idempotent", async (t) => {
+  const send = await extensionMessages(t);
   const existing = [
     { ...video, strIdent: "lmnopqrstuv" },
     { ...video, intTimestamp: video.intTimestamp + 1000 },
   ];
   const provider = importProvider(t, existing);
   for (const encode of Object.values(formats)) {
-    const result = await handleDatabaseImport({ data: encode([video]) });
+    const result = await send("database-import", { data: encode([video]) });
     assert.equal(result.success, true, result.error);
   }
   assert.deepEqual(provider.read(), mergeVideoData(existing, [video]));
@@ -128,6 +124,7 @@ test("both formats merge into existing history and repeated imports are idempote
 });
 
 test("real export/import handlers retain events, imported counts and deletion markers", async (t) => {
+  const send = await extensionMessages(t);
   const original = normalizeVideo({
     ...video,
     intImportedCount: 0,
@@ -150,11 +147,11 @@ test("real export/import handlers retain events, imported counts and deletion ma
     ],
   });
   const provider = importProvider(t, [original]);
-  const exported = await handleDatabaseExport();
+  const exported = await send("database-export");
   assert.equal(exported.success, true);
   assert.deepEqual(parseHistoryImport(exported.data), [original]);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const result = await handleDatabaseImport({ data: exported.data });
+    const result = await send("database-import", { data: exported.data });
     assert.equal(result.success, true, result.error);
   }
   assert.deepEqual(provider.writes, [[original], [original]]);
@@ -162,12 +159,13 @@ test("real export/import handlers retain events, imported counts and deletion ma
 });
 
 test("wrapped large imports use the chunked import path", async (t) => {
+  const send = await extensionMessages(t);
   const provider = importProvider(t);
   const rows = Array.from({ length: 1001 }, (_, i) => ({
     ...video,
     strIdent: String(i).padStart(11, "0"),
   }));
-  const result = await handleDatabaseImport({ data: databaseFile(rows) });
+  const result = await send("database-import", { data: databaseFile(rows) });
   assert.equal(result.success, true, result.error);
   assert.equal(result.totalItems, 1001);
   assert.deepEqual(
@@ -178,6 +176,7 @@ test("wrapped large imports use the chunked import path", async (t) => {
 });
 
 test("invalid records fail before any chunk is written", async (t) => {
+  const send = await extensionMessages(t);
   const provider = importProvider(t, [video]);
   const rows = Array.from({ length: 1001 }, () => video);
   for (const badRow of [
@@ -188,7 +187,7 @@ test("invalid records fail before any chunk is written", async (t) => {
     { ...video, intCount: 2147483648 },
     { ...video, intImportedCount: 2147483648 },
   ]) {
-    const result = await handleDatabaseImport({
+    const result = await send("database-import", {
       data: JSON.stringify({ objVideos: [...rows, badRow] }),
     });
     assert.equal(result.success, false);
@@ -196,4 +195,21 @@ test("invalid records fail before any chunk is written", async (t) => {
   }
   assert.deepEqual(provider.writes, []);
   assert.deepEqual(provider.read(), [normalizeVideo(video)]);
+});
+
+test("the message router preserves a database failure after a partial import", async (t) => {
+  const send = await extensionMessages(t);
+  let writes = 0;
+  t.mock.method(localHistory, "importVideos", async () => {
+    if (++writes === 2) throw new Error("Quota exceeded");
+  });
+  const result = await send("database-import", {
+    data: JSON.stringify(Array.from({ length: 1001 }, () => video)),
+  });
+  assert.equal(writes, 2);
+  assert.deepEqual(result, {
+    success: false,
+    code: "DATABASE_ERROR",
+    error: "Database import failed: Quota exceeded",
+  });
 });

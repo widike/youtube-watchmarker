@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { History } from "../extension/sources/bg-history.js";
 import { Youtube } from "../extension/sources/bg-youtube.js";
-import {
-  handleSourcePreview,
-  handleSourcePreviewCancel,
-} from "../extension/handlers/source-handlers.js";
+import { extensionMessages } from "./support/extension-messages.js";
 import { searchBrowserHistory } from "../extension/sources/browser-history-search.js";
 import { summarizeSource } from "../extension/sources/source-preview.js";
 import { synchronizeYouTubeSource } from "../extension/sources/youtube-source-sync.js";
@@ -21,6 +18,7 @@ function mockChrome(t, value) {
 }
 
 test("cancelling a source check stops its three scans and leaves other pages running", async (t) => {
+  const send = await extensionMessages(t);
   const signals = [];
   const scan = ({ signal }) => {
     signals.push(signal);
@@ -36,14 +34,14 @@ test("cancelling a source check stops its three scans and leaves other pages run
   t.mock.method(Youtube, "previewHistory", scan);
   t.mock.method(Youtube, "previewLikedVideos", scan);
   const requests = ["history", "youtube", "likes"].map((source) =>
-    handleSourcePreview({ source, requestId: "first-page" }),
+    send("source-preview", { source, requestId: "first-page" }),
   );
-  const otherPage = handleSourcePreview({
+  const otherPage = send("source-preview", {
     source: "youtube",
     requestId: "other-page",
   });
   assert.equal(
-    (await handleSourcePreviewCancel({ requestId: "first-page" })).success,
+    (await send("source-preview-cancel", { requestId: "first-page" })).success,
     true,
   );
   for (const response of await Promise.all(requests)) {
@@ -55,7 +53,7 @@ test("cancelling a source check stops its three scans and leaves other pages run
   );
   assert.equal((await otherPage).success, true);
   assert.equal(
-    (await handleSourcePreview({ source: "youtube", requestId: "retry" }))
+    (await send("source-preview", { source: "youtube", requestId: "retry" }))
       .success,
     true,
   );
@@ -114,7 +112,7 @@ test("YouTube preview cancellation aborts its active page fetch", async (t) => {
       });
     });
   });
-  const scan = synchronizeYouTubeSource({ getProvider: () => ({}) }, null, {
+  const scan = synchronizeYouTubeSource({ provider: {} }, null, {
     url: "https://www.youtube.com/feed/history",
     label: "YouTube history",
     parsePage: () => {
@@ -167,7 +165,7 @@ test("YouTube preview cancellation stops a pending network retry", async (t) => 
     throw new TypeError("Failed to fetch");
   });
   await assert.rejects(
-    synchronizeYouTubeSource({ getProvider: () => ({}) }, null, {
+    synchronizeYouTubeSource({ provider: {} }, null, {
       url: "https://www.youtube.com/feed/history",
       label: "YouTube history",
       preview: true,

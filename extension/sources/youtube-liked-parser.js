@@ -1,11 +1,10 @@
+import { isValidVideoId } from "../shared/validation.js";
 import { decodeHtmlEntitiesAndFixEncoding } from "../shared/text-utils.js";
-import { extractYtInitialData } from "./youtube-page-data.js";
-
-const text = (value) =>
-  value?.simpleText ||
-  value?.content ||
-  value?.runs?.map((run) => run.text || "").join("") ||
-  "";
+import {
+  selectedFeed,
+  rendererText as text,
+  continuationItems,
+} from "./youtube-feed.js";
 
 function parseItems(items) {
   const videos = [];
@@ -28,7 +27,7 @@ function parseItems(items) {
     )
       return;
     const id = renderer?.videoId || lockup?.contentId;
-    if (typeof id === "string" && /^[a-zA-Z0-9_-]{11}$/.test(id)) {
+    if (isValidVideoId(id)) {
       videos.push({
         strIdent: id,
         // A playlist video's upload date is not a like/watch timestamp.
@@ -64,29 +63,7 @@ function parseItems(items) {
 }
 
 export function parseLikedVideosResponse(html) {
-  const data = extractYtInitialData(html);
-  if (
-    !data ||
-    data.responseContext?.mainAppWebResponseContext?.loggedOut === true
-  ) {
-    throw new Error(
-      "Could not read liked videos. Sign in to youtube.com and retry.",
-    );
-  }
-  if (data.alerts?.some((alert) => alert.alertRenderer?.type === "ERROR")) {
-    throw new Error("YouTube could not load liked videos; sync is incomplete.");
-  }
-  const tabs =
-    (
-      data.contents?.twoColumnBrowseResultsRenderer ||
-      data.contents?.singleColumnBrowseResultsRenderer
-    )?.tabs || [];
-  const tab =
-    tabs.find((entry) => entry.tabRenderer?.selected) ||
-    tabs.find((entry) => entry.tabRenderer?.content);
-  // The selected feed can contain video cards directly in its sections.
-  // Read the whole feed body, excluding headers, sidebars and other tabs.
-  const content = tab?.tabRenderer?.content;
+  const content = selectedFeed(html, "liked videos");
   const list =
     content?.sectionListRenderer ||
     content?.richGridRenderer ||
@@ -104,29 +81,5 @@ export function parseLikedVideosPage(html) {
 }
 
 export function parseLikedVideosContinuation(json) {
-  if (
-    json?.error ||
-    json?.alerts?.some((alert) => alert.alertRenderer?.type === "ERROR") ||
-    json?.responseContext?.mainAppWebResponseContext?.loggedOut === true
-  ) {
-    throw new Error(
-      "YouTube returned a liked videos continuation error; sign in and retry.",
-    );
-  }
-  const actions = [
-    ...(json?.onResponseReceivedActions || []),
-    ...(json?.onResponseReceivedEndpoints || []),
-  ];
-  const batches = actions
-    .flatMap((action) => [
-      action.appendContinuationItemsAction?.continuationItems,
-      action.reloadContinuationItemsCommand?.continuationItems,
-    ])
-    .filter(Array.isArray);
-  if (!batches.length) {
-    throw new Error(
-      "Could not read the liked videos continuation; sync is incomplete.",
-    );
-  }
-  return parseItems(batches.flat());
+  return parseItems(continuationItems(json, "liked videos"));
 }

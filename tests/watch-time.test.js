@@ -199,6 +199,7 @@ test("duration reports reject invalid intervals, subframes, and forged cumulativ
     { ...request, buckets: [bucket(now - 60_000, now, 60_001)] },
     { ...request, buckets: [{ ...bucket(), minute: now + 60_000 }] },
     { ...request, buckets: [{ ...bucket(), from: now }] },
+    { ...request, buckets: [null] },
     { ...request, buckets: [] },
   ])
     assert.throws(

@@ -1,3 +1,4 @@
+import { runAfter } from "../shared/async-queue.js";
 import { isValidVideoId } from "../shared/validation.js";
 import {
   compareBlocks,
@@ -50,7 +51,7 @@ export class BlockedVideoStore {
   }
 
   edit(callback) {
-    const operation = this.pending.then(async () => {
+    const operation = runAfter(this.pending, async () => {
       const previous = await this.read();
       const videos = await callback(previous);
       if (JSON.stringify(previous) !== JSON.stringify(videos))

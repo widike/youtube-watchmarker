@@ -1,5 +1,8 @@
 import { logger } from "../shared/logger.js";
-import { ErrorUtils, ValidationError } from "../shared/error-handler.js";
+import {
+  createErrorResponse,
+  ValidationError,
+} from "../shared/error-handler.js";
 import { isValidVideoId } from "../shared/validation.js";
 
 const CONTENT_ACTIONS = new Set([
@@ -111,14 +114,16 @@ export class MessageRouter {
         action: message?.action,
         message: error?.message,
       });
-      return ErrorUtils.createErrorResponse(error);
+      return createErrorResponse(error);
     }
   }
 
   setupListeners() {
     if (this.listenersInitialized) return;
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-      void this.handle(message, sender).then(sendResponse);
+      void (async () => {
+        sendResponse(await this.handle(message, sender));
+      })();
       return true;
     });
     this.listenersInitialized = true;

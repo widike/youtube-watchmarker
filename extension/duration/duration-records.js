@@ -1,14 +1,16 @@
+import { isValidVideoId } from "../shared/validation.js";
 export const DURATION_PREFIX = "video-duration:";
 export const DURATION_OUTBOX = "duration-outbox:";
-export const durationRange = (prefix) =>
-  IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+export function isCurrentDuration(row, now) {
+  return row?.unavailable === true || row?.expiresAt > now;
+}
 
 export function normalizeDuration(row) {
   const unavailable = row.unavailable === true;
   // Old local skip markers have no fetch date. A dated observation replaces them.
   const fetchedAt = row.fetchedAt ?? 0;
   if (
-    !/^[\w-]{11}$/.test(row.strIdent) ||
+    !isValidVideoId(row.strIdent) ||
     !Number.isSafeInteger(fetchedAt) ||
     fetchedAt < 0 ||
     (row.seconds !== null &&

@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { reconciliationCloudStatus } from "../extension/history/history-repair-sync.js";
 import { credentialStorage } from "../extension/providers/credential-storage.js";
-import { databaseProviderFactory } from "../extension/providers/database-provider-factory.js";
+import { cloudSync } from "../extension/providers/cloud-sync-coordinator.js";
 import { Database } from "../extension/background/bg-database.js";
-import { handleHistoryReconciliation } from "../extension/handlers/reconciliation-handlers.js";
+import { extensionMessages } from "./support/extension-messages.js";
 
 test("cloud readiness requires identity, completed sync and the reconciliation SQL contract", async (t) => {
   t.mock.method(credentialStorage, "getConfiguration", async () => ({
@@ -45,7 +45,8 @@ test("cloud readiness requires identity, completed sync and the reconciliation S
 });
 
 test("approval without a usable Supabase connection performs no database write", async (t) => {
-  t.mock.method(databaseProviderFactory, "isConfigured", async () => false);
+  const send = await extensionMessages(t);
+  t.mock.method(cloudSync, "isConfigured", async () => false);
   const previous = Database.database;
   let writes = 0;
   Database.database = {
@@ -55,7 +56,7 @@ test("approval without a usable Supabase connection performs no database write",
     },
   };
   t.after(() => (Database.database = previous));
-  const response = await handleHistoryReconciliation({
+  const response = await send("history-reconcile", {
     operation: "approve",
     planId: "preview-token",
   });

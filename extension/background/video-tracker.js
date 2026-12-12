@@ -75,9 +75,10 @@ export class VideoTracker {
     if (video && !isValidVideoTitle(video.strTitle)) {
       const recovered = await videoTitleRecovery.find(videoId);
       if (recovered) {
-        const saved = await this.youtubeModule
-          .getProvider()
-          .repairVideoTitle(videoId, recovered);
+        const saved = await this.youtubeModule.provider.repairVideoTitle(
+          videoId,
+          recovered,
+        );
         if (saved) video.strTitle = saved;
       }
     }

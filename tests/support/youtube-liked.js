@@ -74,7 +74,6 @@ export function setupLikedSync(t, html, pages = {}, existing = []) {
   t.after(() => {
     globalThis.chrome = oldChrome;
   });
-  const manager = new YoutubeManager();
   const provider = {
     getVideo: async (id) => records.get(id),
     putVideo: async (v) => {
@@ -82,6 +81,6 @@ export function setupLikedSync(t, html, pages = {}, existing = []) {
       writes.push(v);
     },
   };
-  manager.setProviderFactory({ getCurrentProvider: () => provider });
+  const manager = new YoutubeManager(provider);
   return { manager, provider, records, requests, writes };
 }

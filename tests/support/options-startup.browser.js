@@ -56,6 +56,13 @@ try {
       .getAttribute("aria-pressed") === "true",
     "Layout controls do not match the restored view",
   );
+  const navigation = document.getElementById("idCondition_Brownav");
+  assert(
+    navigation.disabled,
+    "A setting accepted clicks before storage loaded",
+  );
+  navigation.click();
+  assert(!navigation.checked, "An unsaved preference appeared enabled");
   fixture.releasepreferences();
   fixture.releasesidebar();
   await waitFor(
@@ -65,6 +72,14 @@ try {
     fixture.calls.filter((request) => request.action === "search-videos")
       .length === 1,
     "Finishing settings loaded the initial history twice",
+  );
+  await waitFor(
+    () =>
+      !navigation.disabled && document.getElementById("sponsorSkip_sponsor"),
+  );
+  assert(
+    navigation.checked,
+    "Watch detection did not use the installation default",
   );
   const sponsorships = document.getElementById("sponsorSkip_sponsor");
   assert(

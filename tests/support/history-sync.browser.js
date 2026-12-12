@@ -1,3 +1,4 @@
+import { migratePendingUploads } from "../../extension/providers/migrate-pending-uploads.js";
 import { testCloudTraffic } from "./cloud-traffic.browser.js";
 import { testWatchTimeSync } from "./watch-time-sync.browser.js";
 import { testDurationSync } from "./duration-sync.browser.js";
@@ -20,7 +21,7 @@ import { IndexedDBProvider } from "../../extension/providers/indexeddb-provider.
 import { deleteVideo } from "../../extension/history/history-storage.js";
 import { HistorySync } from "../../extension/providers/provider-sync.js";
 import { isDeleted } from "../../extension/history/history-records.js";
-import { DatabaseProviderFactory } from "../../extension/providers/database-provider-factory.js";
+import { CloudSyncCoordinator } from "../../extension/providers/cloud-sync-coordinator.js";
 import { recordPlayback } from "../../extension/history/history-playback.js";
 import { testPlaybackDurability } from "./playback-durability.browser.js";
 import { testWatchEvents } from "./watch-events.browser.js";
@@ -221,13 +222,8 @@ await test("migration recovers the old queue before removing it; account changes
       },
     },
   };
-  const factory = new DatabaseProviderFactory();
-  factory.setDatabaseManager({
-    database: db,
-    isInitialized: true,
-    STORE_NAME: DATABASE.STORE_NAME,
-  });
-  await factory.init();
+  const factory = new CloudSyncCoordinator({ database: db });
+  await migratePendingUploads(new IndexedDBProvider({ database: db }));
   assert(
     (await pendingVideos(db)).length === 1 && !values.sync_queue_pending,
     "old queue was not safely migrated",
@@ -266,10 +262,7 @@ await test("explicit deletion syncs, stale offline writes cannot restore it, a n
   await new HistorySync(restored, cloud).sync();
   const provider = new IndexedDBProvider({
     database: restored,
-    isInitialized: true,
-    STORE_NAME: DATABASE.STORE_NAME,
   });
-  await provider.init();
   assert(
     (await provider.getVideo("abcdefghijk")) === null,
     "deleted video returned by lookup",

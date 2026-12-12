@@ -12,186 +12,67 @@ import {
   knownPlaybackEvents,
   readVideos,
 } from "../history/history-event-storage.js";
-// @ts-check
+import { Database } from "../background/bg-database.js";
 
-/**
- * IndexedDB Provider
- * Wraps the existing IndexedDB functionality to match the provider interface
- */
-
-/**
- * IndexedDB Provider class
- */
 export class IndexedDBProvider {
-  constructor(databaseManager) {
-    this.databaseManager = databaseManager;
-    this.isInitialized = false;
-    this.isConnected = false;
+  constructor(manager) {
+    this.manager = manager;
   }
 
-  async init() {
-    if (!this.databaseManager) {
-      throw new Error("Database manager not set");
-    }
-
-    // If database is already open, we're good
-    if (this.databaseManager.database) {
-      this.isInitialized = true;
-      this.isConnected = true;
-      return true;
-    }
-
-    // If database manager exists but database isn't open yet,
-    // that's okay - it will be opened during database initialization
-    // We just mark as initialized and will connect when database opens
-    this.isInitialized = true;
-    this.isConnected = false;
-    return true;
-  }
-
-  async testConnection() {
-    // Update connection status based on current database state
-    this.isConnected =
-      this.databaseManager && this.databaseManager.database !== null;
-    return this.isConnected;
-  }
-
-  /**
-   * Update connection status based on database state
-   */
-  updateConnectionStatus() {
-    // More thorough connection checking
-    const isDbOpen = this.databaseManager?.database !== null;
-    const isDbInitialized = this.databaseManager?.isInitialized === true;
-
-    // We're connected if database is open AND initialized
-    this.isConnected = isDbOpen && isDbInitialized;
-
-    // Log status for debugging
-    if (!this.isConnected) {
-      console.debug("IndexedDB connection status:", {
-        isDbOpen,
-        isDbInitialized,
-        databaseExists: !!this.databaseManager?.database,
-        managerInitialized: !!this.databaseManager?.isInitialized,
-      });
-    }
+  get database() {
+    const db = this.manager.database;
+    if (!db) throw new Error("Database not connected");
+    return db;
   }
 
   async getVideo(videoId, { includeDeleted = false } = {}) {
-    // Update connection status
-    this.updateConnectionStatus();
-
-    if (!this.isConnected) {
-      throw new Error("Database not connected");
-    }
-
-    const video = await readVideos(this.databaseManager.database, {
-      id: videoId,
-    });
+    const video = await readVideos(this.database, { id: videoId });
     return !includeDeleted && isDeleted(video) ? null : video;
   }
 
   async putVideo(video) {
-    // Update connection status
-    this.updateConnectionStatus();
-
-    if (!this.isConnected) {
-      throw new Error("Database not connected");
-    }
-
-    await saveVideos(this.databaseManager.database, [video], { source: true });
+    await saveVideos(this.database, [video], { source: true });
     return true;
   }
 
-  async recordPlayback(videoId, title, playbackId, metadata) {
-    this.updateConnectionStatus();
-    if (!this.isConnected) throw new Error("Database not connected");
-    return recordPlayback(
-      this.databaseManager.database,
-      videoId,
-      title,
-      playbackId,
-      metadata,
-    );
+  recordPlayback(videoId, title, playbackId, metadata) {
+    return recordPlayback(this.database, videoId, title, playbackId, metadata);
   }
 
-  async repairVideoTitle(videoId, title) {
-    this.updateConnectionStatus();
-    if (!this.isConnected) throw new Error("Database not connected");
-    return repairVideoTitle(this.databaseManager.database, videoId, title);
+  repairVideoTitle(videoId, title) {
+    return repairVideoTitle(this.database, videoId, title);
   }
 
   get historyRevision() {
-    return historyRevision(this.databaseManager.database);
+    return historyRevision(this.database);
   }
 
   knownPlaybackEvents(plays) {
-    return knownPlaybackEvents(this.databaseManager.database, plays);
+    return knownPlaybackEvents(this.database, plays);
   }
 
   async getAllVideos({ includeDeleted = false } = {}) {
-    // Update connection status
-    this.updateConnectionStatus();
-
-    if (!this.isConnected) {
-      throw new Error("Database not connected");
-    }
-
-    const videos = await readVideos(this.databaseManager.database);
-    return videos.filter((video) => includeDeleted || !isDeleted(video));
+    const videos = await readVideos(this.database);
+    return includeDeleted
+      ? videos
+      : videos.filter((video) => !isDeleted(video));
   }
 
   async getVideoCount() {
-    this.updateConnectionStatus();
-    if (!this.isConnected) {
-      throw new Error("Database not connected");
-    }
-
-    const tx = this.databaseManager.database.transaction(
-      DATABASE.STORE_NAME,
-      "readonly",
-    );
+    const tx = this.database.transaction(DATABASE.STORE_NAME, "readonly");
     const summaries = await readRequest(
       tx.objectStore(DATABASE.STORE_NAME).getAll(),
     );
     return summaries.filter((video) => !isDeleted(video)).length;
   }
 
-  async clearAllVideos() {
-    throw new Error(
-      "History is retained. Export a backup instead of resetting it.",
-    );
-  }
-
-  async deleteVideo(videoId) {
-    return deleteVideo(this.databaseManager.database, videoId);
+  deleteVideo(videoId) {
+    return deleteVideo(this.database, videoId);
   }
 
   async importVideos(videos) {
-    if (!this.isConnected) {
-      throw new Error("Database not connected");
-    }
-
-    if (!videos || videos.length === 0) {
-      return true;
-    }
-
-    await saveVideos(this.databaseManager.database, videos);
-    return true;
-  }
-
-  async close() {
-    this.isConnected = false;
-    return true;
-  }
-
-  getProviderInfo() {
-    return {
-      name: "IndexedDB",
-      type: "local",
-      isConnected: this.isConnected,
-      isInitialized: this.isInitialized,
-    };
+    if (videos.length) await saveVideos(this.database, videos);
   }
 }
+
+export const localHistory = new IndexedDBProvider(Database);

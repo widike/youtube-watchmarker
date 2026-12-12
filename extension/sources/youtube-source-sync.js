@@ -17,7 +17,6 @@ export async function synchronizeYouTubeSource(
     label,
     parsePage,
     parseContinuation,
-    includeVideos = false,
     historicalOnly = false,
     preview = false,
     coveredBefore = 0,
@@ -25,14 +24,12 @@ export async function synchronizeYouTubeSource(
   },
 ) {
   const cutoff = historicalOnly ? await historyImportCutoff() : null;
-  const provider = manager.getProvider();
+  const provider = manager.provider;
   // Full history and playlist imports can exceed MV3's idle timeout during writes.
   const keepAlive = setInterval(() => {
     void chrome.runtime.getPlatformInfo();
   }, 25_000);
   const result = {
-    objVideos: [],
-    videoCount: 0,
     newCount: 0,
     updatedCount: 0,
     skippedCount: 0,
@@ -65,13 +62,12 @@ export async function synchronizeYouTubeSource(
       }
       try {
         // A resume position cannot date a replay, so it only fills gaps.
-        const { status } = await manager.upsertSourceVideo(provider, video, {
+        const { status } = await manager.upsertSourceVideo(video, {
           createOnly: !historical,
         });
         if (status === "created") result.newCount++;
         else if (status === "updated") result.updatedCount++;
         else result.skippedCount++;
-        if (includeVideos) result.objVideos.push(video);
       } catch (error) {
         failedCount++;
         logger.error(`Error storing ${label} video ${video.strIdent}:`, error);
@@ -128,7 +124,6 @@ export async function synchronizeYouTubeSource(
       throw new Error(
         `Could not store ${failedCount} ${label} videos; retry the sync.`,
       );
-    result.videoCount = result.newCount;
     logger.info(
       `${label} sync completed: ${result.totalSeen} scanned, ${result.newCount} new, ${result.updatedCount} updated across ${result.pagesFetched + 1} pages.`,
     );

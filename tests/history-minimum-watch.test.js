@@ -46,11 +46,8 @@ function setup(t) {
     globalThis.chrome = previous;
   });
   const { provider, records } = memoryHistory();
-  const factory = { getCurrentProvider: () => provider };
-  const history = new HistoryManager();
-  history.setProviderFactory(factory);
-  const youtube = new YoutubeManager();
-  youtube.setProviderFactory(factory);
+  const history = new HistoryManager(provider);
+  const youtube = new YoutubeManager(provider);
   const tracker = new VideoTracker();
   const report = (sessionId, watchedMilliseconds) =>
     tracker.recordWatch(
@@ -84,10 +81,7 @@ test("brief visit, history sync, then qualified replay produce exactly one store
   assert.equal(historyEntries([video]).length, 1);
   assert.equal(video.watchEvents[0].source, "playback");
   // A new manager represents a later worker run; the stored boundary must hold.
-  const restarted = new HistoryManager();
-  restarted.setProviderFactory({
-    getCurrentProvider: () => history.getProvider(),
-  });
+  const restarted = new HistoryManager(history.provider);
   await restarted.synchronize(0, false);
   assert.equal(records.get(id).intCount, 1);
   await report("00000000-0000-4000-8000-000000000003", 60_000);
@@ -215,7 +209,7 @@ function resumePage(cards) {
 
 test("YouTube's resume position adds missing videos, never brief views or known ones", async (t) => {
   const { youtube, records } = setup(t);
-  const provider = youtube.getProvider();
+  const provider = youtube.provider;
   await provider.putVideo({
     strIdent: "kkkkkkkkkkk",
     strTitle: "Known",

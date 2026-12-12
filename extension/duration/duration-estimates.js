@@ -1,3 +1,4 @@
+import { isValidVideoId } from "../shared/validation.js";
 import { activityEntries } from "../history/history-activity.js";
 import { DAY, dayKey } from "../statistics/statistics-dates.js";
 
@@ -30,7 +31,7 @@ function datedEntries(videos, now) {
     (entry) =>
       entry.intTimestamp > 0 &&
       entry.intTimestamp <= now &&
-      /^[\w-]{11}$/.test(entry.strIdent),
+      isValidVideoId(entry.strIdent),
   );
 }
 

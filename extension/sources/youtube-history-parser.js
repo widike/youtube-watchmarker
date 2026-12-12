@@ -1,14 +1,12 @@
+import { isValidVideoId } from "../shared/validation.js";
 import { decodeHtmlEntitiesAndFixEncoding } from "../shared/text-utils.js";
 import { parseYouTubeDateText } from "./youtube-dates.js";
-import { extractYtInitialData } from "./youtube-page-data.js";
+import {
+  selectedFeed,
+  rendererText as text,
+  continuationItems,
+} from "./youtube-feed.js";
 import { savedEvent } from "../history/history-events.js";
-
-const text = (value) =>
-  value?.simpleText ||
-  value?.content ||
-  value?.text ||
-  value?.runs?.map((run) => run.text || "").join("") ||
-  "";
 
 const clockSeconds = (value) =>
   /^\d+(:\d{1,2})+$/.test(value || "")
@@ -35,20 +33,7 @@ function resumeSeconds(node) {
 }
 
 function historyContents(html) {
-  const data = extractYtInitialData(html);
-  if (
-    !data ||
-    data.responseContext?.mainAppWebResponseContext?.loggedOut === true
-  ) {
-    throw new Error(
-      "Could not read YouTube history. Sign in to youtube.com and retry.",
-    );
-  }
-  const tabs = data.contents?.twoColumnBrowseResultsRenderer?.tabs || [];
-  const selected = tabs.find((tab) => tab.tabRenderer?.selected)?.tabRenderer;
-  const content =
-    selected?.content ||
-    tabs.find((tab) => tab.tabRenderer?.content)?.tabRenderer.content;
+  const content = selectedFeed(html, "YouTube history");
   const contents = content?.sectionListRenderer?.contents;
   if (!Array.isArray(contents)) {
     throw new Error(
@@ -80,7 +65,7 @@ function sourceVideo(node, timestamp) {
     lockup?.contentId ||
     renderer?.videoId ||
     shorts?.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId;
-  if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{11}$/.test(id)) return null;
+  if (!isValidVideoId(id)) return null;
   const title =
     text(lockup?.metadata?.lockupMetadataViewModel?.title) ||
     text(renderer?.title) ||
@@ -164,38 +149,9 @@ export function parseHistoryPageResponse(html) {
 }
 
 export function parseHistoryPage(html) {
-  return parseContents(historyContents(html)).videos;
-}
-
-export function extractHistoryContinuationToken(html) {
-  return parseContents(historyContents(html)).nextToken;
+  return parseHistoryPageResponse(html).videos;
 }
 
 export function parseHistoryContinuationResponse(json) {
-  if (json?.error)
-    throw new Error("YouTube returned a history continuation error.");
-  const actions = [
-    ...(json?.onResponseReceivedActions || []),
-    ...(json?.onResponseReceivedEndpoints || []),
-  ];
-  const items = actions.flatMap(
-    (action) =>
-      action.appendContinuationItemsAction?.continuationItems ||
-      action.reloadContinuationItemsCommand?.continuationItems ||
-      [],
-  );
-  if (
-    !actions.some(
-      (action) =>
-        Array.isArray(
-          action.appendContinuationItemsAction?.continuationItems,
-        ) ||
-        Array.isArray(action.reloadContinuationItemsCommand?.continuationItems),
-    )
-  ) {
-    throw new Error(
-      "Could not read the YouTube history continuation; sync is incomplete.",
-    );
-  }
-  return parseContents(items);
+  return parseContents(continuationItems(json, "YouTube history"));
 }

@@ -65,15 +65,19 @@
       await this.refresh();
     }
 
+    async refreshBlockedVideos() {
+      try {
+        await this.blockedVideoManager.load();
+        await this.refresh();
+      } catch (error) {
+        core.logError("Failed to update blocked videos", error);
+      }
+    }
+
     registerMessageListener() {
       chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         if (message.action === "youtube-blocklist-changed") {
-          void this.blockedVideoManager
-            .load()
-            .then(() => this.refresh())
-            .catch((error) =>
-              core.logError("Failed to update blocked videos", error),
-            );
+          void this.refreshBlockedVideos();
         }
         if (message.action === "youtube-refresh") {
           this.videoMarkerManager.invalidate();
@@ -96,17 +100,15 @@
       this.settingsStore.onChange(async (changes) => {
         this.sponsorBlock.updateSettings(changes);
         this.youtubeTweaks.updateSettings(changes);
-        if (changes.idBlocking_Enabled) await this.refresh();
         if (watchmarker.WATCH_CONDITIONS.some((key) => changes[key]))
           this.playbackTracker.retrySettings();
         const visualSettingChanged = this.settingsStore.settingKeys.some(
           (key) => changes[key],
         );
 
-        if (visualSettingChanged) {
-          await this.styleManager.render();
+        if (visualSettingChanged) await this.styleManager.render();
+        if (visualSettingChanged || changes.idBlocking_Enabled)
           await this.refresh();
-        }
       });
     }
 

@@ -94,8 +94,7 @@ test("opening history repairs missing titles before title search and preserves a
       return title;
     },
   };
-  const search = new SearchManager();
-  search.setProviderFactory({ getCurrentProvider: () => provider });
+  const search = new SearchManager(provider);
   videoTitleRecovery.retryAfter.delete(id);
   const result = await search.lookup("Restored");
   assert.equal(result.totalResults, 1);

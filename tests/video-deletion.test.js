@@ -5,17 +5,18 @@ import { SupabaseDatabaseProvider } from "../extension/providers/supabase-databa
 
 function fixture(cloud = { success: true }) {
   const calls = [];
-  const manager = new SearchManager();
-  manager.setProviderFactory({
-    getCurrentProvider: () => ({
+  const manager = new SearchManager(
+    {
       deleteVideo: async (...args) => calls.push(["local", ...args]),
-    }),
-    syncVideoDeletion: async (id) => {
-      calls.push(["cloud", id]);
-      return cloud;
     },
-    isConfigured: async () => true,
-  });
+    {
+      syncVideoDeletion: async (id) => {
+        calls.push(["cloud", id]);
+        return cloud;
+      },
+      isConfigured: async () => true,
+    },
+  );
   return { manager, calls };
 }
 

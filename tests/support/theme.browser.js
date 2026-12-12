@@ -55,7 +55,7 @@ try {
   await check("options initialize with no framework runtime", async () => {
     await waitFor(
       () =>
-        element("#panel-preferences") &&
+        element("#idCondition_Brownav:enabled") &&
         element("#idSearch_Results").getAttribute("aria-busy") === "false",
     );
     assert(!window.bootstrap, "Framework runtime is still loaded");
@@ -125,6 +125,7 @@ try {
       location.hash = "preferences";
       await waitFor(() => !element("#panel-preferences").hidden);
       const toggle = element("#idCondition_Brownav");
+      assert(!toggle.checked, "Saved off setting was replaced by the default");
       assert(toggle.labels.length === 1, "Switch lost its label");
       const unchecked = getComputedStyle(toggle, "::before").transform;
       toggle.click();

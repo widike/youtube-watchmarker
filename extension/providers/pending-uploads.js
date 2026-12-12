@@ -1,3 +1,4 @@
+import { prefixRange } from "../history/metadata-outbox.js";
 import {
   META_STORE,
   OUTBOX_STORE,
@@ -7,8 +8,6 @@ import { TIME_OUTBOX } from "../history/watch-time-records.js";
 import { DURATION_OUTBOX } from "../duration/duration-records.js";
 import { getBlockedVideoStore } from "../background/blocked-videos.js";
 
-const range = (prefix) => IDBKeyRange.bound(prefix, `${prefix}\uffff`);
-
 // Polls only need evidence of one queued change. Reserve full counts for the UI.
 async function readOutboxes(db, exact) {
   const tx = db.transaction([OUTBOX_STORE, META_STORE], "readonly");
@@ -17,8 +16,8 @@ async function readOutboxes(db, exact) {
     readRequest(exact ? store.count(keys) : store.getAllKeys(keys, 1));
   return Promise.all([
     read(tx.objectStore(OUTBOX_STORE)),
-    read(metadata, range(TIME_OUTBOX)),
-    read(metadata, range(DURATION_OUTBOX)),
+    read(metadata, prefixRange(TIME_OUTBOX)),
+    read(metadata, prefixRange(DURATION_OUTBOX)),
   ]);
 }
 

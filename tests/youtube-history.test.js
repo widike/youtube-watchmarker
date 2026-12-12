@@ -2,92 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { YoutubeManager } from "../extension/sources/bg-youtube.js";
 import {
-  parseHistoryPage,
-  extractHistoryContinuationToken,
-  parseHistoryContinuationResponse,
-} from "../extension/sources/youtube-parser.js";
-
-const video = (id, title = "History video") => ({
-  videoRenderer: { videoId: id, title: { simpleText: title } },
-});
-const continuation = (token) => ({
-  continuationItemRenderer: {
-    continuationEndpoint: { continuationCommand: { token } },
-  },
-});
-function page(items, tabIndex = 0) {
-  const tabs = Array.from({ length: tabIndex }, () => ({ tabRenderer: {} }));
-  tabs.push({
-    tabRenderer: {
-      selected: true,
-      content: {
-        sectionListRenderer: { contents: [section(items)] },
-      },
-    },
-  });
-  return `<script>ytcfg.set(${JSON.stringify({
-    INNERTUBE_API_KEY: "test-key",
-    INNERTUBE_CONTEXT: { client: { clientName: "WEB", clientVersion: "1" } },
-    INNERTUBE_CONTEXT_CLIENT_NAME: 1,
-    SESSION_INDEX: "2",
-  })});var ytInitialData = ${JSON.stringify({
-    contents: {
-      twoColumnBrowseResultsRenderer: { tabs },
-    },
-  })};</script>`;
-}
-const section = (items, day = "Today") => ({
-  itemSectionRenderer: {
-    header: { itemSectionHeaderRenderer: { title: { simpleText: day } } },
-    contents: items,
-  },
-});
-const response = (items) => ({
-  onResponseReceivedActions: [
-    {
-      appendContinuationItemsAction: { continuationItems: [section(items)] },
-    },
-  ],
-});
-
-test("history reads the selected tab and nested continuation", () => {
-  const html = page([section([video("aaaaaaaaaaa"), continuation("next")])], 1);
-  assert.equal(parseHistoryPage(html).length, 1);
-  assert.equal(extractHistoryContinuationToken(html), "next");
-});
-
-test("continuations include direct videos and nested Shorts shelves", () => {
-  const parsed = parseHistoryContinuationResponse(
-    response([
-      video("aaaaaaaaaaa"),
-      section([
-        {
-          reelShelfRenderer: {
-            items: [
-              {
-                shortsLockupViewModel: {
-                  onTap: {
-                    innertubeCommand: {
-                      reelWatchEndpoint: { videoId: "bbbbbbbbbbb" },
-                    },
-                  },
-                  overlayMetadata: { primaryText: { content: "Short title" } },
-                },
-              },
-            ],
-          },
-        },
-        continuation("next"),
-      ]),
-    ]),
-  );
-  assert.deepEqual(
-    parsed.videos.map((v) => v.strIdent),
-    ["aaaaaaaaaaa", "bbbbbbbbbbb"],
-  );
-  assert.equal(parsed.nextToken, "next");
-});
-
+  video,
+  continuation,
+  page,
+  section,
+  response,
+} from "./support/youtube-history.js";
+import { parseHistoryContinuationResponse } from "../extension/sources/youtube-history-parser.js";
 function setup(t, initial, continuations, existing = []) {
   const records = new Map(existing.map((v) => [v.strIdent, v]));
   const requested = [];
@@ -122,14 +43,11 @@ function setup(t, initial, continuations, existing = []) {
   t.after(() => {
     globalThis.chrome = previousChrome;
   });
-  const manager = new YoutubeManager();
-  manager.setProviderFactory({
-    getCurrentProvider: () => ({
-      getVideo: async (id) => records.get(id),
-      putVideo: async (v) => {
-        records.set(v.strIdent, v);
-      },
-    }),
+  const manager = new YoutubeManager({
+    getVideo: async (id) => records.get(id),
+    putVideo: async (v) => {
+      records.set(v.strIdent, v);
+    },
   });
   return { manager, records, requested, stored };
 }
@@ -329,16 +247,14 @@ test("database write failures are reported after trying the remaining videos", a
     page([video("aaaaaaaaaaa"), video("bbbbbbbbbbb")]),
     {},
   );
-  const provider = manager.getProvider();
-  manager.setProviderFactory({
-    getCurrentProvider: () => ({
-      ...provider,
-      putVideo: async (v) => {
-        if (v.strIdent === "aaaaaaaaaaa") throw new Error("Write failed");
-        return provider.putVideo(v);
-      },
-    }),
-  });
+  const provider = manager.provider;
+  manager.provider = {
+    ...provider,
+    putVideo: async (v) => {
+      if (v.strIdent === "aaaaaaaaaaa") throw new Error("Write failed");
+      return provider.putVideo(v);
+    },
+  };
   await assert.rejects(manager.synchronize(), /Could not store 1/);
   assert.ok(records.has("bbbbbbbbbbb"));
 });
@@ -353,45 +269,18 @@ test("empty history succeeds and malformed continuation responses fail", async (
   );
 });
 
-test("lockup videos retain source dates, missing titles do not drop videos, playlists are excluded", () => {
-  const videos = parseHistoryPage(
-    page([
-      {
-        itemSectionRenderer: {
-          header: {
-            itemSectionHeaderRenderer: {
-              title: { simpleText: "October 25, 2026" },
-            },
-          },
-          contents: [
-            {
-              lockupViewModel: {
-                contentId: "aaaaaaaaaaa",
-                contentType: "LOCKUP_CONTENT_TYPE_VIDEO",
-                metadata: {
-                  lockupMetadataViewModel: { title: { content: "A &amp; B" } },
-                },
-              },
-            },
-            { videoRenderer: { videoId: "bbbbbbbbbbb" } },
-            {
-              lockupViewModel: {
-                contentId: "ccccccccccc",
-                contentType: "LOCKUP_CONTENT_TYPE_PLAYLIST",
-              },
-            },
-          ],
-        },
-      },
-    ]),
-  );
-  assert.deepEqual(
-    videos.map((v) => [v.strIdent, v.strTitle]),
-    [
-      ["aaaaaaaaaaa", "A & B"],
-      ["bbbbbbbbbbb", ""],
-    ],
-  );
-  assert.equal(videos[0].intTimestamp, new Date(2026, 9, 25).getTime());
-  assert.equal(videos[0].watchEvents[0].precision, "day");
+test("a signed-out or failed continuation never advances the completed history scan", async (t) => {
+  const pages = {};
+  const { manager, stored } = setup(t, page([continuation("more")]), pages);
+  for (const failure of [
+    { responseContext: { mainAppWebResponseContext: { loggedOut: true } } },
+    { alerts: [{ alertRenderer: { type: "ERROR" } }] },
+  ]) {
+    pages.more = { ...response([]), ...failure };
+    await assert.rejects(manager.synchronize(), /continuation error/);
+    assert.equal(stored.youtubeHistoryScannedAt, undefined);
+  }
+  pages.more = response([]);
+  await manager.synchronize();
+  assert.ok(stored.youtubeHistoryScannedAt > 0);
 });

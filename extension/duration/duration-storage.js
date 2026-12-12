@@ -1,3 +1,4 @@
+import { prefixRange } from "../history/metadata-outbox.js";
 import {
   META_STORE,
   readRequest,
@@ -7,7 +8,7 @@ import { WebEncryption } from "../providers/web-encryption.js";
 import {
   DURATION_PREFIX as PREFIX,
   DURATION_OUTBOX,
-  durationRange,
+  isCurrentDuration,
 } from "./duration-records.js";
 import { mergeDurations } from "./duration-replication.js";
 
@@ -60,17 +61,14 @@ export class DurationStorage {
     const tx = this.database().transaction(META_STORE, "readwrite");
     const done = transactionDone(tx);
     const rows = [];
-    const request = tx
-      .objectStore(META_STORE)
-      .getAll(IDBKeyRange.bound(PREFIX, `${PREFIX}\uffff`));
+    const store = tx.objectStore(META_STORE);
+    const request = store.getAll(prefixRange(PREFIX));
     request.onsuccess = () => {
       for (const row of request.result) {
-        if (row.unavailable === true || row.expiresAt > now) rows.push(row);
+        if (isCurrentDuration(row, now)) rows.push(row);
         else {
-          tx.objectStore(META_STORE).delete(`${PREFIX}${row.strIdent}`);
-          tx.objectStore(META_STORE).delete(
-            `${DURATION_OUTBOX}${row.strIdent}`,
-          );
+          store.delete(`${PREFIX}${row.strIdent}`);
+          store.delete(`${DURATION_OUTBOX}${row.strIdent}`);
         }
       }
     };
@@ -87,9 +85,7 @@ export class DurationStorage {
         readRequest(store.get(`${PREFIX}${id}`)),
       ),
     );
-    return rows.filter(
-      (row) => row && (row.unavailable || row.expiresAt > now),
-    );
+    return rows.filter((row) => isCurrentDuration(row, now));
   }
 
   async writeCache(rows) {
@@ -101,10 +97,8 @@ export class DurationStorage {
     const tx = this.database().transaction(META_STORE, "readwrite");
     const done = transactionDone(tx);
     const store = tx.objectStore(META_STORE);
-    for (const prefix of [PREFIX, DURATION_OUTBOX]) {
-      const keys = await readRequest(store.getAllKeys(durationRange(prefix)));
-      for (const key of keys) store.delete(key);
-    }
+    for (const prefix of [PREFIX, DURATION_OUTBOX])
+      store.delete(prefixRange(prefix));
     store.delete("syncWindow:durations");
     await done;
     await this.notifyCacheChanged();

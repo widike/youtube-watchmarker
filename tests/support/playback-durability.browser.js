@@ -1,6 +1,5 @@
 import { Database } from "../../extension/background/bg-database.js";
 import { readWatchTime } from "../../extension/history/watch-time-storage.js";
-import { DATABASE } from "../../extension/shared/constants.js";
 import { IndexedDBProvider } from "../../extension/providers/indexeddb-provider.js";
 import { YoutubeManager } from "../../extension/sources/bg-youtube.js";
 import { VideoTracker } from "../../extension/background/video-tracker.js";
@@ -29,12 +28,8 @@ const event = (sessionId = "00000000-0000-4000-8000-000000000001") => ({
 async function setup(db) {
   const provider = new IndexedDBProvider({
     database: db,
-    isInitialized: true,
-    STORE_NAME: DATABASE.STORE_NAME,
   });
-  await provider.init();
-  const manager = new YoutubeManager();
-  manager.setProviderFactory({ getCurrentProvider: () => provider });
+  const manager = new YoutubeManager(provider);
   const tracker = new VideoTracker();
   await tracker.initialize(manager);
   return { provider, tracker };
@@ -84,10 +79,8 @@ export async function testPlaybackDurability({ test, database, open, assert }) {
         "disabled measurement was stored",
       );
       chrome.storage.sync.get = async () => ({ idCondition_Youprog: true });
-      assert(
-        (await handleYoutubeWatchTime(packet, sender)).success,
-        "enabled measurement failed",
-      );
+      const result = await handleYoutubeWatchTime(packet, sender);
+      assert(!result.recordingDisabled, "enabled measurement failed");
       const rows = await readWatchTime(db, [id]);
       const { tracker } = await setup(db);
       chrome.storage.sync.get = originalGet;

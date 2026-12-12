@@ -36,13 +36,19 @@ export async function loadConnectionProject(code) {
     action: "resolve",
     code: decodeConnection(code),
   });
-  const { projectId, publishableKey } = payload?.configuration || {};
-  const configuration = { projectId, publishableKey };
-  if (!credentialStorage.validateConfiguration(configuration).isValid)
-    throw new Error(
-      "Code incorrect or expired, or too many attempts. Check the code or try again in 10 minutes.",
-    );
-  return { ...configuration, supabaseUrl: `https://${projectId}.supabase.co` };
+  return credentialStorage.projectConfiguration(
+    payload?.configuration,
+    "Code incorrect or expired, or too many attempts. Check the code or try again in 10 minutes.",
+  );
+}
+
+export async function connectionConfiguration({
+  connectionCode,
+  configuration,
+}) {
+  return connectionCode
+    ? loadConnectionProject(connectionCode)
+    : credentialStorage.projectConfiguration(configuration);
 }
 
 export async function registerConnection(configuration, invitation) {

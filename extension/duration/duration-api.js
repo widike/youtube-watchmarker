@@ -1,3 +1,4 @@
+import { isValidVideoId } from "../shared/validation.js";
 const ENDPOINT = "https://www.googleapis.com/youtube/v3/videos";
 
 export const DURATION_TTL = 29 * 24 * 60 * 60 * 1000;
@@ -47,7 +48,7 @@ export async function fetchDurations(
     !ids.length ||
     ids.length > 50 ||
     new Set(ids).size !== ids.length ||
-    ids.some((id) => !/^[\w-]{11}$/.test(id))
+    ids.some((id) => !isValidVideoId(id))
   )
     throw new Error("A batch must contain 1–50 unique video IDs");
   const url = new URL(ENDPOINT);

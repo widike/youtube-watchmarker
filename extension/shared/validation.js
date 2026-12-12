@@ -1,6 +1,5 @@
 import "./video-identity.js";
 
-export const VIDEO_ID_LENGTH = 11;
 export const isValidVideoId = globalThis.YouTubeWatchmarkerVideo.isVideoId;
 
 export function isValidVideoTitle(title) {

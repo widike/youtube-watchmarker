@@ -38,6 +38,14 @@ export class CredentialStorage {
     return { isValid: errors.length === 0, errors };
   }
 
+  projectConfiguration(configuration, errorMessage) {
+    const validation = this.validateConfiguration(configuration);
+    if (!validation.isValid)
+      throw new Error(errorMessage || validation.errors.join(". "));
+    const { projectId, publishableKey } = configuration;
+    return { projectId, publishableKey, supabaseUrl: getProjectUrl(projectId) };
+  }
+
   async getStoredRecord() {
     const result = await chrome.storage.local.get([this.storageKey]);
     const record = result[this.storageKey];
@@ -189,52 +197,8 @@ export class CredentialStorage {
     await chrome.storage.session.remove([ACCESS_SESSION_KEY]);
   }
 
-  async clearCredentials() {
-    await Promise.all([
-      chrome.storage.local.remove([this.storageKey]),
-      chrome.storage.session.remove([ACCESS_SESSION_KEY]),
-    ]);
-  }
-
-  async hasConfiguration() {
-    return Boolean(await this.getConfiguration());
-  }
-
   async hasAuthenticatedSession() {
     return Boolean(await this.getSession());
-  }
-
-  maskSensitiveValue(value) {
-    if (!value) return "";
-    if (value.length <= 12) return "***";
-    return `${value.slice(0, 8)}${"*".repeat(12)}${value.slice(-4)}`;
-  }
-
-  async getMaskedCredentials() {
-    const [configuration, session] = await Promise.all([
-      this.getConfiguration(),
-      this.getSession(),
-    ]);
-    if (!configuration) return null;
-
-    return {
-      projectId: configuration.projectId,
-      publishableKey: this.maskSensitiveValue(configuration.publishableKey),
-      authenticated: Boolean(session),
-      storedAt: configuration.storedAt,
-    };
-  }
-
-  async getCredentialStatus() {
-    const [configuration, session] = await Promise.all([
-      this.getConfiguration(),
-      this.getSession(),
-    ]);
-    return {
-      configured: Boolean(configuration),
-      authenticated: Boolean(session),
-      storedAt: configuration?.storedAt || null,
-    };
   }
 }
 

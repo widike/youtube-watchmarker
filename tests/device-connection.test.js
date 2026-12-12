@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { credentialStorage } from "../extension/providers/credential-storage.js";
-import { databaseProviderFactory } from "../extension/providers/database-provider-factory.js";
+import { cloudSync } from "../extension/providers/cloud-sync-coordinator.js";
 import { supabaseAuthClient } from "../extension/providers/supabase-auth-client.js";
 import { supabaseDatabaseProvider } from "../extension/providers/supabase-database-provider.js";
-import {
-  handleSupabaseConnect,
-  handleSupabaseCreateLink,
-} from "../extension/handlers/provider-handlers.js";
+import { extensionMessages } from "./support/extension-messages.js";
 import { encodeConnection } from "../extension/providers/device-link.js";
 
 const configuration = {
@@ -21,11 +18,6 @@ function setup(t) {
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({ configuration }),
   );
-  const previous = databaseProviderFactory.sync;
-  databaseProviderFactory.sync = { running: null };
-  t.after(() => {
-    databaseProviderFactory.sync = previous;
-  });
   t.mock.method(credentialStorage, "getConfiguration", async () => null);
   t.mock.method(credentialStorage, "getSession", async () => null);
   let pending;
@@ -51,13 +43,9 @@ function setup(t) {
     "storeAuthenticatedConfiguration",
     async () => {},
   );
-  t.mock.method(databaseProviderFactory, "canCreateHistory", async () => true);
-  const identity = t.mock.method(
-    databaseProviderFactory,
-    "assertIdentity",
-    async () => {},
-  );
-  t.mock.method(databaseProviderFactory, "performDeltaSync", async () => {});
+  t.mock.method(cloudSync, "canCreateHistory", async () => true);
+  const identity = t.mock.method(cloudSync, "assertIdentity", async () => {});
+  t.mock.method(cloudSync, "performDeltaSync", async () => {});
   t.mock.method(supabaseDatabaseProvider, "close", async () => {});
   const create = t.mock.method(
     supabaseAuthClient,
@@ -74,8 +62,9 @@ function setup(t) {
 }
 
 test("first device creates an independent session with public configuration only", async (t) => {
+  const send = await extensionMessages(t);
   const { stored, rpc } = setup(t);
-  const result = await handleSupabaseConnect({ configuration });
+  const result = await send("supabase-connect", { configuration });
   assert.equal(result.success, true);
   assert.equal(rpc.mock.calls[0].arguments[2], "watchmarker_history_owner");
   assert.equal(
@@ -86,8 +75,9 @@ test("first device creates an independent session with public configuration only
 });
 
 test("another device discovers the public project and redeems a short code", async (t) => {
+  const send = await extensionMessages(t);
   const { stored, rpc, identity } = setup(t);
-  const result = await handleSupabaseConnect({
+  const result = await send("supabase-connect", {
     connectionCode: encodeConnection(token),
   });
   assert.equal(result.success, true);
@@ -102,6 +92,7 @@ test("another device discovers the public project and redeems a short code", asy
 });
 
 test("a lost claim reply resumes the original device even after directory expiry", async (t) => {
+  const send = await extensionMessages(t);
   const { create, stored } = setup(t);
   t.mock.method(
     supabaseAuthClient,
@@ -115,14 +106,14 @@ test("a lost claim reply resumes the original device even after directory expiry
     },
   );
   assert.equal(
-    (await handleSupabaseConnect({ connectionCode: token })).success,
+    (await send("supabase-connect", { connectionCode: token })).success,
     false,
   );
   t.mock.method(globalThis, "fetch", async () => {
     throw new Error("Directory entry expired");
   });
   assert.equal(
-    (await handleSupabaseConnect({ connectionCode: token })).success,
+    (await send("supabase-connect", { connectionCode: token })).success,
     true,
   );
   assert.equal(create.mock.callCount(), 1);
@@ -130,9 +121,10 @@ test("a lost claim reply resumes the original device even after directory expiry
 });
 
 test("a consumed or expired invitation cannot replace saved credentials", async (t) => {
+  const send = await extensionMessages(t);
   const { stored } = setup(t);
   t.mock.method(supabaseAuthClient, "deviceRpc", async () => null);
-  const result = await handleSupabaseConnect({
+  const result = await send("supabase-connect", {
     connectionCode: encodeConnection(token),
   });
   assert.equal(result.success, false);
@@ -140,20 +132,22 @@ test("a consumed or expired invitation cannot replace saved credentials", async 
 });
 
 test("an established history cannot accidentally start a new cloud identity", async (t) => {
+  const send = await extensionMessages(t);
   const { create, stored } = setup(t);
-  t.mock.method(databaseProviderFactory, "canCreateHistory", async () => false);
-  const result = await handleSupabaseConnect({ configuration });
+  t.mock.method(cloudSync, "canCreateHistory", async () => false);
+  const result = await send("supabase-connect", { configuration });
   assert.equal(result.success, false);
   assert.equal(create.mock.callCount(), 0);
   assert.equal(stored.mock.callCount(), 0);
 });
 
 test("invalid or old codes cannot trigger discovery or account creation", async (t) => {
+  const send = await extensionMessages(t);
   const { create, stored } = setup(t);
   const fetch = t.mock.method(globalThis, "fetch", async () => {
     throw new Error("Must not fetch");
   });
-  const result = await handleSupabaseConnect({
+  const result = await send("supabase-connect", {
     connectionCode: "watchmarker:1:old",
   });
   assert.equal(result.success, false);
@@ -163,6 +157,7 @@ test("invalid or old codes cannot trigger discovery or account creation", async 
 });
 
 test("short codes register the issuing installation without sending its Auth tokens to the directory", async (t) => {
+  const send = await extensionMessages(t);
   setup(t);
   t.mock.method(
     credentialStorage,
@@ -186,7 +181,7 @@ test("short codes register the issuing installation without sending its Auth tok
     code: token,
     proof: "a".repeat(64),
   }));
-  const result = await handleSupabaseCreateLink();
+  const result = await send("supabase-create-link");
   assert.equal(result.success, true);
   assert.equal(result.connectionCode, "KMT-PXR");
   assert.deepEqual(JSON.parse(requests[0].body).configuration, configuration);
@@ -195,6 +190,7 @@ test("short codes register the issuing installation without sending its Auth tok
 });
 
 test("directory collisions cause a new source invitation to be generated", async (t) => {
+  const send = await extensionMessages(t);
   setup(t);
   t.mock.method(
     credentialStorage,
@@ -211,6 +207,6 @@ test("directory collisions cause a new source invitation to be generated", async
     code: token,
     proof: "a".repeat(64),
   }));
-  assert.equal((await handleSupabaseCreateLink()).connectionCode, "KMT-PXR");
+  assert.equal((await send("supabase-create-link")).connectionCode, "KMT-PXR");
   assert.equal(rpc.mock.callCount(), 2);
 });

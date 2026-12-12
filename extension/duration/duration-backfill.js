@@ -1,3 +1,5 @@
+import { runAfter } from "../shared/async-queue.js";
+import { isValidVideoId } from "../shared/validation.js";
 import { durationCandidates } from "./duration-estimates.js";
 import { fetchDurations, nextQuotaReset, pacificDay } from "./duration-api.js";
 
@@ -29,7 +31,7 @@ export class DurationBackfill {
   }
 
   exclusive(task) {
-    const pending = this.queue.catch(() => {}).then(task);
+    const pending = runAfter(this.queue, task);
     this.queue = pending;
     return pending;
   }
@@ -147,7 +149,7 @@ export class DurationBackfill {
       if (
         !videos.some(
           (video) =>
-            /^[\w-]{11}$/.test(video.strIdent) &&
+            isValidVideoId(video.strIdent) &&
             video.intTimestamp > 0 &&
             video.intTimestamp <= now &&
             !(video.durationSeconds > 0) &&

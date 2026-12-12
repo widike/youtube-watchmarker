@@ -1,7 +1,7 @@
 import { supabaseDatabaseProvider } from "./supabase-database-provider.js";
 import { credentialStorage } from "./credential-storage.js";
-import { IndexedDBProvider } from "./indexeddb-provider.js";
-import { HistorySync } from "./provider-sync.js";
+import { Database } from "../background/bg-database.js";
+import { HistorySync, emptySyncCounts } from "./provider-sync.js";
 import { hasPendingUploads, pendingUploadCount } from "./pending-uploads.js";
 import { notifySyncChanges } from "../background/watch-notifications.js";
 import { DurationStorage } from "../duration/duration-storage.js";
@@ -17,57 +17,9 @@ import {
   acknowledgeVideos,
 } from "../history/history-storage.js";
 
-// There is one history store, with automatic authenticated replication.
-export class DatabaseProviderFactory {
-  setDatabaseManager(manager) {
+export class CloudSyncCoordinator {
+  constructor(manager) {
     this.databaseManager = manager;
-    this.indexedDBProvider = new IndexedDBProvider(manager);
-    this.sync = new HistorySync(
-      manager.database,
-      supabaseDatabaseProvider,
-      Date.now,
-      () => new DurationStorage(() => manager.database).notifyCacheChanged(),
-    );
-    this.blockedVideoSync = new BlockedVideoSync(
-      getBlockedVideoStore(),
-      supabaseDatabaseProvider,
-    );
-  }
-
-  getCurrentProvider() {
-    return this.indexedDBProvider;
-  }
-
-  async init() {
-    await this.indexedDBProvider.init();
-    this.indexedDBProvider.updateConnectionStatus();
-    // Import pending records from the replaced queue. Remove it only after
-    // the new history + outbox transaction commits.
-    const stored = await chrome.storage.local.get(["sync_queue_pending"]);
-    for (const entry of stored.sync_queue_pending || []) {
-      if (entry.type === "DELETE_VIDEO") {
-        const local = await this.indexedDBProvider.getVideo(
-          entry.data.strIdent,
-        );
-        if (!local || local.intTimestamp <= entry.timestamp) {
-          await this.indexedDBProvider.deleteVideo(entry.data.strIdent);
-        }
-        continue;
-      }
-      const rows =
-        entry.type === "PUT_VIDEO"
-          ? [entry.data]
-          : entry.type === "IMPORT_VIDEOS"
-            ? entry.data.videos
-            : [];
-      await this.indexedDBProvider.importVideos(rows);
-    }
-    await chrome.storage.local.remove([
-      "sync_queue_pending",
-      "database_provider",
-      "last_delta_sync_timestamp",
-    ]);
-    return true;
   }
 
   async assertIdentity(configuration, session) {
@@ -110,12 +62,7 @@ export class DatabaseProviderFactory {
   async performScheduledSync(request) {
     const db = this.databaseManager.database;
     const session = await credentialStorage.getSession();
-    const empty = {
-      downloaded: 0,
-      timeDownloaded: 0,
-      historyChanged: 0,
-      timeChanged: 0,
-    };
+    const empty = emptySyncCounts();
     if (!session) return { success: true, ...empty };
     const previous = (await readMetadata(db, "syncStatus")) || {};
     const now = Date.now();
@@ -168,9 +115,20 @@ export class DatabaseProviderFactory {
       credentialStorage,
       state.owner,
     );
+    const db = this.databaseManager.database;
+    const historySync = new HistorySync(
+      db,
+      supabaseDatabaseProvider,
+      Date.now,
+      () => new DurationStorage(() => db).notifyCacheChanged(),
+    );
+    const blockedSync = new BlockedVideoSync(
+      getBlockedVideoStore(),
+      supabaseDatabaseProvider,
+    );
     const [history, blocks] = await Promise.allSettled([
-      this.sync.sync({ state }),
-      this.blockedVideoSync.sync({ state }),
+      historySync.sync({ state }),
+      blockedSync.sync({ state }),
     ]);
     const result =
       history.status === "fulfilled"
@@ -242,4 +200,4 @@ export class DatabaseProviderFactory {
   }
 }
 
-export const databaseProviderFactory = new DatabaseProviderFactory();
+export const cloudSync = new CloudSyncCoordinator(Database);

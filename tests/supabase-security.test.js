@@ -67,3 +67,32 @@ test("PostgREST sends the publishable key separately from the user's JWT and fet
   });
   assert.equal(rows[0].intDeletedAt, 200);
 });
+
+test("PostgREST batches summaries and events with the same retry-safe merge preference", async (t) => {
+  t.mock.method(credentialStorage, "getConfiguration", async () => ({
+    supabaseUrl: "https://fixture.supabase.co",
+    publishableKey,
+  }));
+  t.mock.method(supabaseAuthClient, "getAccessToken", async () => "user-jwt");
+  const batches = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(
+      options.headers.Prefer,
+      "resolution=merge-duplicates,return=minimal",
+    );
+    batches.push([new URL(url).pathname, JSON.parse(options.body).length]);
+    return new Response("");
+  });
+  const videos = Array.from({ length: 101 }, (_, i) => ({
+    strIdent: String(i).padStart(11, "0"),
+    intTimestamp: i + 1,
+    intCount: 1,
+  }));
+  await new SupabaseDatabaseProvider().importVideos(videos);
+  assert.deepEqual(batches, [
+    ["/rest/v1/youtube_watch_history", 100],
+    ["/rest/v1/youtube_watch_history", 1],
+    ["/rest/v1/youtube_watch_events", 100],
+    ["/rest/v1/youtube_watch_events", 1],
+  ]);
+});

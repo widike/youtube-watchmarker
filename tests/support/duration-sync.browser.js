@@ -1,9 +1,6 @@
 import { DurationStorage } from "../../extension/duration/duration-storage.js";
 import { HistorySync } from "../../extension/providers/provider-sync.js";
-import {
-  pendingDurations,
-  acknowledgeDurations,
-} from "../../extension/duration/duration-replication.js";
+import { durationOutbox } from "../../extension/duration/duration-replication.js";
 import {
   META_STORE,
   readMetadata,
@@ -32,6 +29,22 @@ export async function testDurationSync({
       get: async () => ({}),
       set: async () => {},
     });
+  await test("duplicate duration observations keep the newest value in both cache and queue", async () => {
+    const db = await database();
+    const newer = row("abcdefghijk", { seconds: 900, fetchedAt: now + 1 });
+    await storage(db).writeCache([newer, row()]);
+    const cached = await storage(db).readCache(now);
+    const queued = await durationOutbox.pending(db);
+    assert(
+      cached.length === 1 && cached[0].seconds === 900,
+      "Older duration won",
+    );
+    assert(
+      queued.length === 1 && queued[0].row.seconds === 900,
+      "Stale duration queued",
+    );
+    db.close();
+  });
   await test("a new Mac restores paginated durations without an API key and produces the same watch-time estimates", async () => {
     const cloud = remote();
     const first = await database();
@@ -85,7 +98,7 @@ export async function testDurationSync({
       "Historical watch time differs",
     );
     assert(
-      (await pendingDurations(replacement)).length === 0,
+      (await durationOutbox.pending(replacement)).length === 0,
       "Downloads created an upload loop",
     );
   });
@@ -93,13 +106,13 @@ export async function testDurationSync({
     let db = await database();
     const name = db.name;
     await storage(db).writeCache([row()]);
-    const sent = await pendingDurations(db);
+    const sent = await durationOutbox.pending(db);
     await storage(db).writeCache([
       row(undefined, { fetchedAt: now + 1, seconds: 900 }),
     ]);
-    await acknowledgeDurations(db, sent);
+    await durationOutbox.acknowledge(db, sent);
     assert(
-      (await pendingDurations(db))[0].row.seconds === 900,
+      (await durationOutbox.pending(db))[0].row.seconds === 900,
       "New fetch was acknowledged by old reply",
     );
     const cloud = remote();
@@ -115,7 +128,7 @@ export async function testDurationSync({
     db.close();
     db = await open(name, 2, () => {});
     assert(
-      (await pendingDurations(db)).length === 1,
+      (await durationOutbox.pending(db)).length === 1,
       "Restart lost duration upload",
     );
     cloud.importDurations = upload;
@@ -231,7 +244,7 @@ export async function testDurationSync({
     await storage(db).writeCache([row("ddddddddddd")]);
     await storage(db).clearCache();
     assert(
-      !(await pendingDurations(db)).length &&
+      !(await durationOutbox.pending(db)).length &&
         !(await storage(db).readCache(now)).length,
       "Local removal retained cache/outbox",
     );

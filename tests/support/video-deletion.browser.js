@@ -6,7 +6,7 @@ import {
   acknowledgeVideos,
 } from "../../extension/history/history-storage.js";
 import { isDeleted } from "../../extension/history/history-records.js";
-import { DatabaseProviderFactory } from "../../extension/providers/database-provider-factory.js";
+import { CloudSyncCoordinator } from "../../extension/providers/cloud-sync-coordinator.js";
 import { credentialStorage } from "../../extension/providers/credential-storage.js";
 import { supabaseDatabaseProvider } from "../../extension/providers/supabase-database-provider.js";
 
@@ -36,8 +36,7 @@ export async function testVideoDeletion({ test, database, assert }) {
 
   await test("cloud deletion acknowledgement is independent of a running full sync", async () => {
     const db = await database();
-    const factory = new DatabaseProviderFactory();
-    factory.setDatabaseManager({ database: db });
+    const factory = new CloudSyncCoordinator({ database: db });
     await deleteVideo(db, id);
     const saved = {
       configuration: credentialStorage.getConfiguration,

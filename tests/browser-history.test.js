@@ -1,3 +1,4 @@
+import { extractHistoryVideoId } from "../extension/sources/browser-history-parser.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HistoryManager } from "../extension/sources/bg-history.js";
@@ -56,22 +57,18 @@ function setup(
   t.after(() => {
     globalThis.chrome = oldChrome;
   });
-  const manager = new HistoryManager();
-  manager.setProviderFactory({
-    getCurrentProvider: () => ({
-      getVideo: async (id) => records.get(id),
-      putVideo: async (v) => {
-        if (v.strIdent === failVideo) throw new Error("Database write failed");
-        writes.push(v);
-        records.set(v.strIdent, v);
-      },
-    }),
+  const manager = new HistoryManager({
+    getVideo: async (id) => records.get(id),
+    putVideo: async (v) => {
+      if (v.strIdent === failVideo) throw new Error("Database write failed");
+      writes.push(v);
+      records.set(v.strIdent, v);
+    },
   });
   return { manager, records, searches, writes };
 }
 
 test("video URL parsing handles query order, mobile Shorts, bare hosts and short links", () => {
-  const manager = new HistoryManager();
   for (const url of [
     "https://www.youtube.com/watch?list=PL123&v=aaaaaaaaaaa&t=3",
     "https://m.youtube.com/shorts/aaaaaaaaaaa?feature=share",
@@ -79,7 +76,7 @@ test("video URL parsing handles query order, mobile Shorts, bare hosts and short
     "https://youtu.be/aaaaaaaaaaa?t=3",
     "https://music.youtube.com/watch?v=aaaaaaaaaaa",
   ])
-    assert.equal(manager.extractVideoId(url), "aaaaaaaaaaa", url);
+    assert.equal(extractHistoryVideoId(url), "aaaaaaaaaaa", url);
   for (const url of [
     undefined,
     "garbage",
@@ -87,7 +84,7 @@ test("video URL parsing handles query order, mobile Shorts, bare hosts and short
     "https://www.youtube.com/watch?v=short",
     "https://www.youtube.com/playlist?list=aaaaaaaaaaa",
   ])
-    assert.equal(manager.isYouTubeVideoUrl(url), false);
+    assert.equal(extractHistoryVideoId(url), null);
 });
 
 test("missing titles do not exclude known video IDs from history", async (t) => {

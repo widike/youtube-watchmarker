@@ -1,4 +1,4 @@
-import { getSyncPage } from "./supabase-sync-pages.js";
+import { getSyncPage, upsertRows } from "./supabase-sync-pages.js";
 import { normalizeDuration } from "../duration/duration-records.js";
 
 const TABLE = "/youtube_video_durations";
@@ -23,13 +23,7 @@ export function durationFromRow(row) {
   });
 }
 export async function uploadDurations(provider, rows) {
-  for (let offset = 0; offset < rows.length; offset += 100)
-    await provider.makeRequest(
-      "POST",
-      `${TABLE}?on_conflict=user_id,str_ident`,
-      rows.slice(offset, offset + 100).map(durationToRow),
-    );
-  return true;
+  return upsertRows(provider, TABLE, "str_ident", rows.map(durationToRow));
 }
 export async function downloadDurations(provider, after, limit, window) {
   return (await getSyncPage(provider, "durations", after, limit, window)).map(

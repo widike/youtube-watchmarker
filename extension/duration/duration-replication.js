@@ -1,3 +1,4 @@
+import { metadataOutbox, prefixRange } from "../history/metadata-outbox.js";
 import {
   META_STORE,
   readRequest,
@@ -6,18 +7,32 @@ import {
 import {
   DURATION_PREFIX,
   DURATION_OUTBOX,
-  durationRange,
   normalizeDuration,
   newerDuration,
 } from "./duration-records.js";
 
+export const durationOutbox = metadataOutbox({
+  prefix: DURATION_PREFIX,
+  outbox: DURATION_OUTBOX,
+  key: (row) => row.strIdent,
+  normalize: normalizeDuration,
+});
+
 export async function mergeDurations(db, rows, { pending = false } = {}) {
-  const normalized = rows.map(normalizeDuration);
+  const normalized = new Map();
+  for (const value of rows) {
+    const row = normalizeDuration(value);
+    normalized.set(
+      row.strIdent,
+      newerDuration(normalized.get(row.strIdent), row),
+    );
+  }
   const tx = db.transaction(META_STORE, "readwrite", { durability: "strict" });
-  const done = transactionDone(tx);
+  let failure;
+  const done = transactionDone(tx, () => failure);
   const store = tx.objectStore(META_STORE);
   let changed = 0;
-  for (const incoming of normalized) {
+  for (const incoming of normalized.values()) {
     const key = `${DURATION_PREFIX}${incoming.strIdent}`;
     const request = store.get(key);
     request.onsuccess = () => {
@@ -26,12 +41,9 @@ export async function mergeDurations(db, rows, { pending = false } = {}) {
         if (JSON.stringify(next) === JSON.stringify(request.result)) return;
         store.put(next, key);
         changed++;
-        if (pending)
-          store.put(
-            { row: next, revision: crypto.randomUUID() },
-            `${DURATION_OUTBOX}${next.strIdent}`,
-          );
-      } catch {
+        if (pending) durationOutbox.enqueue(store, next);
+      } catch (error) {
+        failure = error;
         tx.abort();
       }
     };
@@ -40,64 +52,7 @@ export async function mergeDurations(db, rows, { pending = false } = {}) {
   return changed;
 }
 
-export async function durationPage(db, after = "", limit = 500) {
-  const tx = db.transaction(META_STORE, "readonly");
-  return readRequest(
-    tx
-      .objectStore(META_STORE)
-      .getAll(
-        IDBKeyRange.bound(
-          `${DURATION_PREFIX}${after}`,
-          `${DURATION_PREFIX}\uffff`,
-          Boolean(after),
-        ),
-        limit,
-      ),
-  );
-}
-
-export async function pendingDurations(db, limit = 100) {
-  const tx = db.transaction(META_STORE, "readonly");
-  return readRequest(
-    tx.objectStore(META_STORE).getAll(durationRange(DURATION_OUTBOX), limit),
-  );
-}
-
-export async function queueDurations(db, rows) {
-  const tx = db.transaction(META_STORE, "readwrite", { durability: "strict" });
-  const done = transactionDone(tx);
-  const store = tx.objectStore(META_STORE);
-  for (const row of rows) {
-    const request = store.get(`${DURATION_PREFIX}${row.strIdent}`);
-    request.onsuccess = () => {
-      // Re-read in this transaction: a fetch or cache removal may have raced repair.
-      try {
-        if (request.result)
-          store.put(
-            {
-              row: normalizeDuration(request.result),
-              revision: crypto.randomUUID(),
-            },
-            `${DURATION_OUTBOX}${row.strIdent}`,
-          );
-      } catch {
-        tx.abort();
-      }
-    };
-  }
-  await done;
-}
-
-export async function acknowledgeDurations(db, entries) {
-  const tx = db.transaction(META_STORE, "readwrite", { durability: "strict" });
-  const done = transactionDone(tx);
-  const store = tx.objectStore(META_STORE);
-  for (const entry of entries) {
-    const key = `${DURATION_OUTBOX}${entry.row.strIdent}`;
-    const request = store.get(key);
-    request.onsuccess = () => {
-      if (request.result?.revision === entry.revision) store.delete(key);
-    };
-  }
-  await done;
+export function durationPage(db, after = "", limit = 500) {
+  const store = db.transaction(META_STORE, "readonly").objectStore(META_STORE);
+  return readRequest(store.getAll(prefixRange(DURATION_PREFIX, after), limit));
 }

@@ -48,9 +48,8 @@ export class SyncController {
     });
   }
 
-  getSyncStats(response) {
-    const details = response?.response || {};
-    const added = details.newCount ?? response?.videoCount ?? 0;
+  getSyncStats(details) {
+    const added = details.newCount ?? 0;
     const updated = details.updatedCount ?? 0;
     const skippedWithoutDate = details.unknownTimestampCount ?? 0;
     const unchanged = details.skippedCount ?? 0;
@@ -64,8 +63,7 @@ export class SyncController {
     };
   }
 
-  formatSyncMessage(label, response) {
-    const stats = this.getSyncStats(response);
+  formatSyncMessage(label, stats) {
     const parts = [`Added ${stats.added}`];
 
     if (stats.updated > 0) {
@@ -137,7 +135,7 @@ export class SyncController {
       }
 
       const stats = this.getSyncStats(response);
-      this.feedback.success(this.formatSyncMessage(config.label, response));
+      this.feedback.success(this.formatSyncMessage(config.label, stats));
       await this.onDataChanged();
 
       if (stats.changed > 0) {
@@ -155,29 +153,21 @@ export class SyncController {
     try {
       setButtonBusy(this.elements.syncAllButton, "Syncing…");
 
-      const responses = await Promise.allSettled([
-        this.client.sendMessage({ action: SYNC_ACTIONS.history.action }),
-        this.client.sendMessage({ action: SYNC_ACTIONS.youtube.action }),
-        this.client.sendMessage({ action: SYNC_ACTIONS.likes.action }),
-      ]);
-
+      const sources = Object.values(SYNC_ACTIONS);
+      const responses = await Promise.allSettled(
+        sources.map(({ action }) => this.client.sendMessage({ action })),
+      );
+      let total = 0;
       const summary = responses.map((result, index) => {
-        const label = Object.values(SYNC_ACTIONS)[index].label;
+        const { label } = sources[index];
         if (result.status !== "fulfilled" || !result.value?.success) {
           return `${label}: failed`;
         }
 
         const stats = this.getSyncStats(result.value);
+        total += stats.changed;
         return `${label}: ${stats.added} added, ${stats.updated} updated`;
       });
-
-      const total = responses.reduce((sum, result) => {
-        if (result.status !== "fulfilled" || !result.value?.success) {
-          return sum;
-        }
-
-        return sum + this.getSyncStats(result.value).changed;
-      }, 0);
 
       this.feedback.success(summary.join(" · "));
       await this.onDataChanged();

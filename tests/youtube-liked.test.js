@@ -131,7 +131,8 @@ test("liked pagination processes endpoint and reload batches to the last page", 
   );
   const result = await manager.synchronizeLikedVideos();
   assert.equal(result.newCount, 2);
-  assert.equal(result.objVideos.length, 2);
+  assert.equal(result.totalSeen, 2);
+  assert.equal(Object.hasOwn(result, "objVideos"), false);
   assert.equal(records.size, 2);
 });
 

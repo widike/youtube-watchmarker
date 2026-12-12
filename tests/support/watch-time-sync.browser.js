@@ -3,9 +3,7 @@ import {
   readWatchTime,
 } from "../../extension/history/watch-time-storage.js";
 import {
-  pendingWatchTime,
-  queueWatchTime,
-  acknowledgeWatchTime,
+  watchTimeOutbox,
   mergeWatchTimes,
 } from "../../extension/history/watch-time-replication.js";
 import {
@@ -39,6 +37,29 @@ export async function testWatchTimeSync({
   });
   const total = async (db) =>
     (await readWatchTime(db)).reduce((sum, row) => sum + row.milliseconds, 0);
+  await test("out-of-order snapshots in a single batch preserve cumulative time and one pending revision", async () => {
+    const db = await database();
+    const snapshot = (ms) => ({
+      ...packet(ms).buckets[0],
+      snapshotId: "device:1",
+      strIdent: "abcdefghijk",
+    });
+    const changed = await mergeWatchTimes(
+      db,
+      [snapshot(2000), snapshot(1000)],
+      { pending: true },
+    );
+    const pending = await watchTimeOutbox.pending(db);
+    assert(
+      changed === 1 && (await total(db)) === 2000,
+      "Cumulative time went backwards",
+    );
+    assert(
+      pending.length === 1 && pending[0].row.milliseconds === 2000,
+      "Stale snapshot queued",
+    );
+    db.close();
+  });
   await test("duration from two devices converges on every device and a replacement without duplication", async () => {
     const cloud = remote();
     const first = await database();
@@ -97,16 +118,16 @@ export async function testWatchTimeSync({
     let db = await database();
     const name = db.name;
     await saveWatchTime(db, packet(1000), sender);
-    const sent = await pendingWatchTime(db);
+    const sent = await watchTimeOutbox.pending(db);
     await saveWatchTime(db, packet(2000), sender);
-    await queueWatchTime(db, [sent[0].row]);
+    await watchTimeOutbox.queue(db, [sent[0].row]);
     assert(
-      (await pendingWatchTime(db))[0].row.milliseconds === 2000,
+      (await watchTimeOutbox.pending(db))[0].row.milliseconds === 2000,
       "repair queued stale playback time",
     );
-    await acknowledgeWatchTime(db, sent);
+    await watchTimeOutbox.acknowledge(db, sent);
     assert(
-      (await pendingWatchTime(db)).length === 1,
+      (await watchTimeOutbox.pending(db)).length === 1,
       "Old acknowledgement discarded newer time",
     );
     const upload = cloud.importWatchTime;
@@ -126,7 +147,7 @@ export async function testWatchTimeSync({
     db.close();
     db = await open(name, 2, () => {});
     assert(
-      (await pendingWatchTime(db)).length === 1,
+      (await watchTimeOutbox.pending(db)).length === 1,
       "Restart lost queued duration",
     );
     assert(
@@ -174,7 +195,7 @@ export async function testWatchTimeSync({
     );
     assert((await total(db)) === 1000, "Malformed page changed recorded time");
     const row = (await readWatchTime(db))[0];
-    const before = await pendingWatchTime(db);
+    const before = await watchTimeOutbox.pending(db);
     let abortReason;
     try {
       await mergeWatchTimes(
@@ -199,7 +220,8 @@ export async function testWatchTimeSync({
     );
     assert(
       (await total(db)) === 1000 &&
-        JSON.stringify(await pendingWatchTime(db)) === JSON.stringify(before),
+        JSON.stringify(await watchTimeOutbox.pending(db)) ===
+          JSON.stringify(before),
       "Snapshot identity collision changed history or its outbox",
     );
     cloud.getWatchTimePage = original;

@@ -1,4 +1,4 @@
-import { getSyncPage } from "./supabase-sync-pages.js";
+import { getSyncPage, upsertRows } from "./supabase-sync-pages.js";
 import { normalizeBlock } from "../shared/blocked-video-records.js";
 
 const TABLE = "/youtube_blocked_videos";
@@ -11,13 +11,7 @@ export async function uploadBlockedVideos(provider, records) {
     updated_at: row.updatedAt,
     change_id: row.changeId,
   }));
-  for (let offset = 0; offset < rows.length; offset += 100)
-    await provider.makeRequest(
-      "POST",
-      `${TABLE}?on_conflict=user_id,str_ident`,
-      rows.slice(offset, offset + 100),
-    );
-  return true;
+  return upsertRows(provider, TABLE, "str_ident", rows);
 }
 
 export async function downloadBlockedVideos(provider, after, limit, window) {

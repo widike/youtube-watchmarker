@@ -1,3 +1,4 @@
+import { connectionConfiguration } from "../extension/providers/device-link.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -7,10 +8,7 @@ import {
   isCaptchaReply,
   validateCaptchaConfiguration,
 } from "../extension/verification/protocol.js";
-import {
-  connectionConfiguration,
-  loadCaptchaConfiguration,
-} from "../extension/providers/supabase-captcha.js";
+import { loadCaptchaConfiguration } from "../extension/providers/supabase-captcha.js";
 import { SupabaseAuthClient } from "../extension/providers/supabase-auth-client.js";
 
 test("only the approved verification page and a public widget key are accepted", () => {

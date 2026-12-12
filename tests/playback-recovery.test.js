@@ -25,8 +25,7 @@ const row = (video, session, offset, overrides = {}) => ({
 
 function setup(initial = []) {
   const { provider, records } = memoryHistory(initial);
-  const manager = new YoutubeManager();
-  manager.setProviderFactory({ getCurrentProvider: () => provider });
+  const manager = new YoutubeManager(provider);
   return { manager, records };
 }
 

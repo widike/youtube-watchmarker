@@ -1,4 +1,4 @@
-import { getSyncPage } from "./supabase-sync-pages.js";
+import { getSyncPage, upsertRows } from "./supabase-sync-pages.js";
 import { normalizeWatchTime } from "../history/watch-time-records.js";
 
 const TABLE = "/youtube_watch_time";
@@ -42,13 +42,7 @@ export function timeFromRow(row) {
   });
 }
 export async function uploadWatchTime(provider, rows) {
-  for (let offset = 0; offset < rows.length; offset += 100)
-    await provider.makeRequest(
-      "POST",
-      `${TABLE}?on_conflict=user_id,snapshot_id`,
-      rows.slice(offset, offset + 100).map(timeToRow),
-    );
-  return true;
+  return upsertRows(provider, TABLE, "snapshot_id", rows.map(timeToRow));
 }
 export async function downloadWatchTime(provider, after, limit, window) {
   return (await getSyncPage(provider, "watchTime", after, limit, window)).map(

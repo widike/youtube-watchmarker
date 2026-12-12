@@ -4,7 +4,7 @@ CaptchaChallenge.prototype.verify = async () => "fixture-captcha-proof";
 const fixture = (window.fixture = {
   errors: [],
   local: {},
-  sync: {},
+  sync: { idCondition_Brownav: false },
   providerStatus: { configured: false },
   requests: [],
   copiedTexts: [],
@@ -51,7 +51,7 @@ chrome.runtime = {
     }
     if (action === "history-synchronize") {
       fixture.imported = true;
-      return { success: true, response: { newCount: 300 } };
+      return { success: true, newCount: 300 };
     }
     if (action === "database-size") return { success: true, size: 0 };
     if (action === "database-provider-status")

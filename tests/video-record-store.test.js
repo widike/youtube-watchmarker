@@ -5,8 +5,7 @@ import { memoryHistory } from "./support/memory-history.js";
 
 function setup(existing = []) {
   const { provider, records } = memoryHistory(existing);
-  const manager = new YoutubeManager();
-  manager.setProviderFactory({ getCurrentProvider: () => provider });
+  const manager = new YoutubeManager(provider);
   return { records, provider, manager };
 }
 
@@ -59,7 +58,7 @@ test("simultaneous plays and metadata updates do not lose increments", async () 
 
 test("importing source records during playback preserves counts and timestamps", async (t) => {
   t.mock.method(Date, "now", () => 200);
-  const { manager, provider } = setup([
+  const { manager } = setup([
     {
       strIdent: "aaaaaaaaaaa",
       intTimestamp: 100,
@@ -69,7 +68,7 @@ test("importing source records during playback preserves counts and timestamps",
   ]);
   await Promise.all([
     play(manager, "aaaaaaaaaaa", "新", "play"),
-    manager.upsertSourceVideo(provider, {
+    manager.upsertSourceVideo({
       strIdent: "aaaaaaaaaaa",
       strTitle: "新",
       intTimestamp: null,
@@ -132,7 +131,7 @@ test("replaying an unavailable video preserves its saved title", async (t) => {
 
 test("YouTube source imports preserve titles when a video becomes unavailable", async () => {
   for (const title of ["- YouTube", "[deleted video]", "Gelöschtes Video"]) {
-    const { manager, provider } = setup([
+    const { manager } = setup([
       {
         strIdent: "aaaaaaaaaaa",
         strTitle: "Original title",
@@ -140,7 +139,7 @@ test("YouTube source imports preserve titles when a video becomes unavailable", 
         intCount: 4,
       },
     ]);
-    await manager.upsertSourceVideo(provider, {
+    await manager.upsertSourceVideo({
       strIdent: "aaaaaaaaaaa",
       strTitle: title,
       intTimestamp: 200,

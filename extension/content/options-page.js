@@ -12,7 +12,7 @@ import {
 } from "./options/elements.js";
 import { DatabaseController } from "./options/database-controller.js";
 import { ProviderController } from "./options/provider-controller.js";
-import { SettingsController } from "./options/settings-controller.js";
+import { initializeSettings } from "./options/settings-controller.js";
 import { SyncController } from "./options/sync-controller.js";
 import { SourcePreviewController } from "./options/source-preview-controller.js";
 import { StatisticsController } from "../ui/statistics-controller.js";
@@ -46,29 +46,29 @@ export class OptionsPage {
       },
     });
 
+    const updateSize = () => this.databaseController.updateDatabaseSize();
+    const refreshSearch = () => this.searchController.search();
+    const refreshLibrary = async () => {
+      await updateSize();
+      await refreshSearch();
+    };
     this.databaseController = new DatabaseController({
       client: runtimeClient,
       feedback: this.feedback,
       elements: this.elements,
-      onDataChanged: async () => {
-        await this.databaseController.updateDatabaseSize();
-        await this.searchController.search();
-      },
+      onDataChanged: refreshLibrary,
     });
 
     this.providerController = new ProviderController({
       client: runtimeClient,
       feedback: this.feedback,
       elements: this.elements,
-      onDataChanged: async () => this.databaseController.updateDatabaseSize(),
+      onDataChanged: updateSize,
     });
     this.reconciliationController = new ReconciliationController({
       root: document.querySelector("[data-reconciliation]"),
       client: runtimeClient,
-      onDataChanged: async () => {
-        await this.databaseController.updateDatabaseSize();
-        await this.searchController.search();
-      },
+      onDataChanged: refreshLibrary,
     });
 
     this.sourcePreviewController = new SourcePreviewController({
@@ -78,13 +78,9 @@ export class OptionsPage {
       client: runtimeClient,
       feedback: this.feedback,
       elements: this.elements,
-      onDataChanged: async () => this.databaseController.updateDatabaseSize(),
-      refreshSearch: async () => this.searchController.search(),
+      onDataChanged: updateSize,
+      refreshSearch,
       invalidateSources: () => this.sourcePreviewController.invalidate(),
-    });
-
-    this.settingsController = new SettingsController({
-      feedback: this.feedback,
     });
 
     this.durationController = new DurationController({
@@ -107,7 +103,7 @@ export class OptionsPage {
     this.providerController.bindEvents();
     this.syncController.bindEvents();
     this.sourcePreviewController.initialize();
-    const settingsReady = this.settingsController.initialize();
+    const settingsReady = initializeSettings(this.feedback);
 
     // The first history batch has priority over sidebar counts and cloud status.
     await historyReady;

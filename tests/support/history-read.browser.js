@@ -16,7 +16,6 @@ export async function testHistoryReads({ test, database, assert }) {
     const db = await database();
     try {
       let reads = 0;
-      const manager = new SearchManager();
       const provider = {
         get historyRevision() {
           return historyRevision(db);
@@ -26,7 +25,7 @@ export async function testHistoryReads({ test, database, assert }) {
           return readVideos(db);
         },
       };
-      manager.setProviderFactory({ getCurrentProvider: () => provider });
+      const manager = new SearchManager(provider);
       await saveVideos(db, [
         { strIdent: "abcdefghijk", intTimestamp: 100, strTitle: "Fixture one" },
         { strIdent: "mnopqrstuvw", intTimestamp: 200, strTitle: "Fixture two" },
@@ -116,7 +115,6 @@ export async function testHistoryReads({ test, database, assert }) {
       );
       const provider = new IndexedDBProvider({
         database: db,
-        isInitialized: true,
       });
       // Counting summaries must not load every watch event a second time.
       provider.getAllVideos = () => {

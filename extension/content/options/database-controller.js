@@ -58,7 +58,7 @@ export class DatabaseController {
     try {
       setButtonBusy(this.elements.importLabel, "Importing…");
 
-      const content = await this.readFileAsText(file);
+      const content = await file.text();
       const response = await this.client.sendMessage({
         action: "database-import",
         data: content,
@@ -78,24 +78,15 @@ export class DatabaseController {
     }
   }
 
-  downloadDatabaseFile(data, suffix = "", extension = "json") {
+  downloadDatabaseFile(data) {
     const blob = new Blob([data], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `youtube-watchmarker-${new Date().toISOString().slice(0, 10)}${suffix}.${extension}`;
+    anchor.download = `youtube-watchmarker-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
-  }
-
-  readFileAsText(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = (event) => resolve(event.target?.result);
-      reader.onerror = () => reject(new Error("Failed to read file"));
-      reader.readAsText(file);
-    });
   }
 }

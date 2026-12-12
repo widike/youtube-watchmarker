@@ -10,20 +10,17 @@ import { summarizeSource } from "./source-preview.js";
 import { historyImportCutoff } from "../history/history-import-policy.js";
 
 export async function synchronizeBrowserHistory(
-  manager,
+  provider,
   startTime,
   skipExisting,
   onProgress,
   { preview = false, signal } = {},
 ) {
   const cutoff = await historyImportCutoff();
-  const provider = manager.getProvider();
   const keepAlive = setInterval(() => {
     void chrome.runtime.getPlatformInfo();
   }, 25_000);
   const result = {
-    objVideos: [],
-    videoCount: 0,
     newCount: 0,
     updatedCount: 0,
     skippedCount: 0,
@@ -109,7 +106,6 @@ export async function synchronizeBrowserHistory(
           continue;
         }
         await provider.putVideo(merged);
-        result.objVideos.push(merged);
         if (existing) result.updatedCount++;
         else result.newCount++;
       } catch (error) {
@@ -130,7 +126,6 @@ export async function synchronizeBrowserHistory(
         `Could not store ${failedCount} browser history videos; sync is incomplete. Retry the sync.`,
       );
     }
-    result.videoCount = result.newCount;
     logger.info(
       `Browser history sync completed: ${result.newCount} new, ${result.updatedCount} updated, ${result.skippedCount} skipped.`,
     );

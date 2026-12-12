@@ -34,7 +34,7 @@ test("uploads append immutable events after summaries and retry stable IDs", asy
   };
   await assert.rejects(provider.importVideos([video]), /offline/);
   assert.match(calls[0][1], /^\/youtube_watch_history/);
-  assert.match(calls[1][3], /merge-duplicates/);
+  assert.match(calls[1][1], /on_conflict=user_id,str_ident,event_id/);
   offline = false;
   await provider.importVideos([video]);
   assert.deepEqual(calls[1][2], calls[3][2]);

@@ -54,9 +54,8 @@ async function setup(t, settings = {}) {
       sendMessage: async (id, message) => messages.push({ id, ...message }),
     },
   };
-  const manager = new YoutubeManager();
   const { provider } = memoryHistory();
-  manager.setProviderFactory({ getCurrentProvider: () => provider });
+  const manager = new YoutubeManager(provider);
   const tracker = new VideoTracker();
   await tracker.initialize(manager);
   return { tracker, manager, messages, provider };

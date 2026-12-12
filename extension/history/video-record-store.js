@@ -1,3 +1,4 @@
+import { runAfter } from "../shared/async-queue.js";
 import { isValidVideoId, isValidVideoTitle } from "../shared/validation.js";
 import { normalizeVideoTitle } from "../shared/text-utils.js";
 import { mergeVideo } from "./history-records.js";
@@ -12,28 +13,19 @@ const timestampOf = (value) =>
 
 /** All read/modify/write operations for an individual video share one queue. */
 export class VideoRecordStore {
-  constructor() {
-    this.writes = new WeakMap();
+  constructor(provider) {
+    this.provider = provider;
+    this.writes = new Map();
   }
 
-  serialize(provider, videoId, operation) {
+  serialize(videoId, operation) {
     if (!isValidVideoId(videoId))
       return Promise.reject(new Error("Invalid video ID"));
-    if (!this.writes.has(provider)) this.writes.set(provider, new Map());
-    const queue = this.writes.get(provider);
-    const previous = queue.get(videoId) || Promise.resolve();
-    const result = previous.catch(() => {}).then(operation);
-    queue.set(videoId, result);
-    void result
-      .finally(() => {
-        if (queue.get(videoId) === result) queue.delete(videoId);
-      })
-      .catch(() => {});
+    const result = runAfter(this.writes.get(videoId), operation).finally(() => {
+      if (this.writes.get(videoId) === result) this.writes.delete(videoId);
+    });
+    this.writes.set(videoId, result);
     return result;
-  }
-
-  getSourceTimestamp(video) {
-    return timestampOf(video?.intTimestamp);
   }
 
   selectTitle(existingTitle = "", sourceTitle = "") {
@@ -45,7 +37,7 @@ export class VideoRecordStore {
 
   async lookup(videoId) {
     if (!isValidVideoId(videoId)) throw new Error("Invalid video ID");
-    const video = await this.getProvider().getVideo(videoId);
+    const video = await this.provider.getVideo(videoId);
     return video
       ? {
           strIdent: video.strIdent,
@@ -57,35 +49,34 @@ export class VideoRecordStore {
   }
 
   recordPlayback(videoId, title, playbackId, watchedAt) {
-    const provider = this.getProvider();
-    return this.serialize(provider, videoId, () =>
-      provider.recordPlayback(
-        videoId,
-        this.selectTitle("", title),
-        playbackId,
-        { watchedAt },
-      ),
-    );
+    return this.savePlayback(videoId, title, playbackId, { watchedAt });
   }
 
   recoverPlayback({ videoId, title, playbackId, watchedAt, observedDeletion }) {
-    const provider = this.getProvider();
-    return this.serialize(provider, videoId, () =>
-      provider.recordPlayback(
+    return this.savePlayback(videoId, title, playbackId, {
+      watchedAt,
+      observedDeletion,
+      recovered: true,
+    });
+  }
+
+  savePlayback(videoId, title, playbackId, metadata) {
+    return this.serialize(videoId, () =>
+      this.provider.recordPlayback(
         videoId,
         this.selectTitle("", title),
         playbackId,
-        { watchedAt, observedDeletion, recovered: true },
+        metadata,
       ),
     );
   }
 
-  upsertSourceVideo(provider, source, { createOnly = false } = {}) {
-    return this.serialize(provider, source.strIdent, async () => {
-      const existing = await provider.getVideo(source.strIdent, {
+  upsertSourceVideo(source, { createOnly = false } = {}) {
+    return this.serialize(source.strIdent, async () => {
+      const existing = await this.provider.getVideo(source.strIdent, {
         includeDeleted: true,
       });
-      const sourceTimestamp = this.getSourceTimestamp(source);
+      const sourceTimestamp = timestampOf(source.intTimestamp);
       // Likes supply membership, not a watch date. An existing video is
       // already covered, including tombstones and separately tracked plays.
       if (existing && (createOnly || !sourceTimestamp))
@@ -104,7 +95,7 @@ export class VideoRecordStore {
         JSON.stringify(video) === JSON.stringify(mergeVideo(null, existing))
       )
         return { status: "skipped" };
-      await provider.putVideo(video);
+      await this.provider.putVideo(video);
       return { status: existing ? "updated" : "created", video };
     });
   }

@@ -1,3 +1,4 @@
+import { isValidVideoId } from "../shared/validation.js";
 import { describeWatchDate } from "./date-utils.js";
 import { videoStatisticsMarkup } from "./history-video-statistics.js";
 import { groupHistoryDays } from "./history-day-groups.js";
@@ -62,7 +63,7 @@ function repeatedMetadataMarkup(video, fullDate) {
 export function videoCard(video, fullDate, canDelete, index, total) {
   const id = String(video.strIdent || "");
   const title = escapeHtml(video.strTitle || "Untitled video");
-  const valid = /^[A-Za-z0-9_-]{11}$/.test(id);
+  const valid = isValidVideoId(id);
   const repeated = video.plays?.length > 1;
   const metadata = repeated
     ? repeatedMetadataMarkup(video, fullDate)

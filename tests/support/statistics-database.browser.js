@@ -52,7 +52,6 @@ export async function verifyCalendarDatabase(assert) {
     db = await open();
     const provider = new IndexedDBProvider({
       database: db,
-      isInitialized: true,
     });
     const videos = await provider.getAllVideos({ includeDeleted: true });
     const stats = summarizeHistory(videos, { period: "month", now });
@@ -92,7 +91,6 @@ export async function verifyCalendarDatabase(assert) {
     db = await open();
     const reopened = new IndexedDBProvider({
       database: db,
-      isInitialized: true,
     });
     let evidence = await reopened.getAllVideos({ includeDeleted: true });
     assert(

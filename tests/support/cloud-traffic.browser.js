@@ -1,6 +1,6 @@
 import { historyRevision } from "../../extension/history/history-event-storage.js";
 import { saveWatchTime } from "../../extension/history/watch-time-storage.js";
-import { DatabaseProviderFactory } from "../../extension/providers/database-provider-factory.js";
+import { CloudSyncCoordinator } from "../../extension/providers/cloud-sync-coordinator.js";
 import { credentialStorage } from "../../extension/providers/credential-storage.js";
 import { supabaseDatabaseProvider } from "../../extension/providers/supabase-database-provider.js";
 import { getBlockedVideoStore } from "../../extension/background/blocked-videos.js";
@@ -64,9 +64,7 @@ export async function testCloudTraffic({ test, database, remote, assert }) {
         return cloud[method](rows);
       });
     const worker = () => {
-      const factory = new DatabaseProviderFactory();
-      factory.setDatabaseManager({ database: db });
-      return factory;
+      return new CloudSyncCoordinator({ database: db });
     };
     try {
       assert(
@@ -114,8 +112,10 @@ export async function testCloudTraffic({ test, database, remote, assert }) {
       );
       const idle = await worker().performDeltaSync();
       assert(
-        idle.downloaded === 0 && idle.timeDownloaded === 0,
-        "Idle sync repeated old download counts",
+        idle.uploaded === 0 &&
+          idle.downloaded === 0 &&
+          idle.timeDownloaded === 0,
+        "Idle sync repeated old transfer counts",
       );
       const minute = Math.floor((clock - 120_000) / 60_000) * 60_000;
       await saveWatchTime(

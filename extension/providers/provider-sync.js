@@ -1,19 +1,29 @@
 import {
-  acknowledgeVideos,
-  localPage,
-  pendingVideos,
   readMetadata,
   saveVideos,
   writeMetadata,
 } from "../history/history-storage.js";
-export { mergeVideoData } from "../history/history-records.js";
-
-import { uploadPendingWatchTime } from "../history/watch-time-sync.js";
-import { uploadPendingDurations } from "../duration/duration-sync.js";
+import { uploadHistory } from "./upload-history.js";
+import { isCurrentDuration } from "../duration/duration-records.js";
 import { mergeWatchTimes } from "../history/watch-time-replication.js";
 import { mergeDurations } from "../duration/duration-replication.js";
 import { hasPendingHistoryUploads } from "./pending-uploads.js";
 import { downloadChanges } from "./sync-window.js";
+
+// These counters describe just one run. A skipped poll retains scheduling
+// metadata but must not replay counts from the previous successful sync.
+export function emptySyncCounts() {
+  return {
+    uploaded: 0,
+    timeUploaded: 0,
+    durationsUploaded: 0,
+    downloaded: 0,
+    timeDownloaded: 0,
+    durationsDownloaded: 0,
+    historyChanged: 0,
+    timeChanged: 0,
+  };
+}
 
 // Watch dates never serve as sync watermarks: old imports are new server changes.
 export class HistorySync {
@@ -36,58 +46,22 @@ export class HistorySync {
 
   async run(state) {
     const deadline = this.now() + 20_000;
-    let uploaded = 0;
-    const downloads = {
-      downloaded: 0,
-      timeDownloaded: 0,
-      historyChanged: 0,
-      timeChanged: 0,
-    };
+    const counts = emptySyncCounts();
     try {
-      // Seed pre-outbox installations once. Durable outboxes handle all later
-      // changes; elapsed time is not evidence that the cloud lost every row.
-      const repair = (await readMetadata(this.db, "repair")) || {
-        completedAt: 0,
-        after: "",
-      };
-      let repairComplete = Boolean(repair.completedAt);
-      if (!repair.completedAt) {
-        while (this.now() < deadline) {
-          const rows = await localPage(this.db, repair.after);
-          if (!rows.length) {
-            repairComplete = true;
-            await writeMetadata(this.db, "repair", {
-              completedAt: this.now(),
-              after: "",
-            });
-            break;
-          }
-          await saveVideos(this.db, rows);
-          repair.after = rows.at(-1).strIdent;
-          await writeMetadata(this.db, "repair", repair);
-        }
-      }
-      if (!this.remote.isConnected) await this.remote.init();
-      while (this.now() < deadline) {
-        const entries = await pendingVideos(this.db);
-        if (!entries.length) break;
-        const success = await this.remote.importVideos(
-          entries.map((entry) => entry.video),
-        );
-        if (!success) throw new Error("Upload was not acknowledged");
-        await acknowledgeVideos(this.db, entries);
-        uploaded += entries.length;
-      }
-      const time = await uploadPendingWatchTime(this.db, this.remote, {
-        now: this.now,
-        deadline: Math.min(deadline, this.now() + 6000),
-      });
-      const durations = await uploadPendingDurations(this.db, this.remote, {
-        now: this.now,
-        deadline: Math.min(deadline, this.now() + 4000),
-      });
+      const { repairComplete, ...uploads } = await uploadHistory(
+        this.db,
+        this.remote,
+        this.now,
+        deadline,
+      );
+      Object.assign(counts, uploads);
       // Refresh after uploads so server-side conflict merges return immediately.
-      if (!state || uploaded || time.uploaded || durations.uploaded)
+      if (
+        !state ||
+        counts.uploaded ||
+        counts.timeUploaded ||
+        counts.durationsUploaded
+      )
         state = await this.remote.getSyncState();
       const results = {};
       const collections = [
@@ -96,10 +70,10 @@ export class HistorySync {
           "getVideoPage",
           "strIdent",
           async (rows) => {
-            downloads.historyChanged += await saveVideos(this.db, rows, {
+            counts.historyChanged += await saveVideos(this.db, rows, {
               pending: false,
             });
-            downloads.downloaded += rows.length;
+            counts.downloaded += rows.length;
           },
         ],
         [
@@ -107,8 +81,8 @@ export class HistorySync {
           "getWatchTimePage",
           "snapshotId",
           async (rows) => {
-            downloads.timeChanged += await mergeWatchTimes(this.db, rows);
-            downloads.timeDownloaded += rows.length;
+            counts.timeChanged += await mergeWatchTimes(this.db, rows);
+            counts.timeDownloaded += rows.length;
           },
         ],
         [
@@ -118,10 +92,9 @@ export class HistorySync {
           async (rows) => {
             const changed = await mergeDurations(
               this.db,
-              rows.filter(
-                (row) => row.unavailable || row.expiresAt > this.now(),
-              ),
+              rows.filter((row) => isCurrentDuration(row, this.now())),
             );
+            counts.durationsDownloaded += rows.length;
             if (changed) await this.durationsChanged();
           },
         ],
@@ -144,21 +117,11 @@ export class HistorySync {
       // queues in one transaction at the end, after applying remote changes.
       const complete =
         repairComplete &&
-        time.repairComplete &&
-        durations.repairComplete &&
         Object.values(results).every((result) => result.complete) &&
         !(await hasPendingHistoryUploads(this.db));
-      return {
-        success: true,
-        ...downloads,
-        uploaded,
-        timeUploaded: time.uploaded,
-        durationsUploaded: durations.uploaded,
-        durationsDownloaded: results.durations.downloaded,
-        inProgress: !complete,
-      };
+      return { success: true, ...counts, inProgress: !complete };
     } catch (error) {
-      return { success: false, error: error.message, ...downloads };
+      return { success: false, error: error.message, ...counts };
     }
   }
 }

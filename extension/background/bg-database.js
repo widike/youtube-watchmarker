@@ -1,79 +1,31 @@
 import { upgradeHistoryStorage } from "../history/history-storage.js";
-import { databaseProviderFactory } from "../providers/database-provider-factory.js";
-import { SyncManagerInstance } from "./bg-sync-manager.js";
-import { DATABASE, ERRORS } from "../shared/constants.js";
-import { logger } from "../shared/logger.js";
+import { DATABASE } from "../shared/constants.js";
 
-/**
- * Database management class for YouTube watch history
- * All methods now return Promises for modern async/await usage
- */
 export class DatabaseManager {
-  constructor() {
-    this.database = null;
-    this.DB_NAME = DATABASE.NAME;
-    this.DB_VERSION = DATABASE.VERSION;
-    this.STORE_NAME = DATABASE.STORE_NAME;
-    this.isInitialized = false;
-    this.syncManager = SyncManagerInstance;
-    this.providerFactory = databaseProviderFactory;
-  }
+  database = null;
 
-  /**
-   * Initialize the database
-   * @returns {Promise<void>}
-   */
   async init() {
-    if (this.isInitialized) {
-      return;
+    if (this.database) return;
+    if (!this.opening) {
+      this.opening = this.openDatabase().finally(() => {
+        this.opening = null;
+      });
     }
-
-    try {
-      // Open database
-      await this.openDatabaseAsync();
-
-      // Notify providers that database is ready
-      this.notifyProvidersReady();
-
-      // Initialize sync manager
-      await this.syncManager.init();
-
-      this.isInitialized = true;
-      logger.info("Database initialized successfully");
-    } catch (error) {
-      logger.error("Failed to initialize database:", error);
-      throw error;
-    }
+    await this.opening;
   }
 
-  /**
-   * Notify providers that database is ready
-   */
-  notifyProvidersReady() {
-    if (this.providerFactory && this.providerFactory.getCurrentProvider()) {
-      const currentProvider = this.providerFactory.getCurrentProvider();
-      if (currentProvider.updateConnectionStatus) {
-        currentProvider.updateConnectionStatus();
-      }
-    }
-  }
-
-  /**
-   * Opens the IndexedDB database
-   * @returns {Promise<void>}
-   */
-  async openDatabaseAsync() {
+  openDatabase() {
     return new Promise((resolve, reject) => {
-      const openRequest = indexedDB.open(this.DB_NAME, this.DB_VERSION);
+      const openRequest = indexedDB.open(DATABASE.NAME, DATABASE.VERSION);
 
       openRequest.onupgradeneeded = () => {
         const db = openRequest.result;
         let store = null;
 
-        if (db.objectStoreNames.contains(this.STORE_NAME)) {
-          store = openRequest.transaction.objectStore(this.STORE_NAME);
+        if (db.objectStoreNames.contains(DATABASE.STORE_NAME)) {
+          store = openRequest.transaction.objectStore(DATABASE.STORE_NAME);
         } else {
-          store = db.createObjectStore(this.STORE_NAME, {
+          store = db.createObjectStore(DATABASE.STORE_NAME, {
             keyPath: DATABASE.INDEXES.IDENT,
           });
         }
@@ -101,81 +53,17 @@ export class DatabaseManager {
         }
       };
 
-      openRequest.onerror = () => {
-        logger.error("Failed to open database:", {
-          error: openRequest.error?.message || "Unknown database error",
-          errorName: openRequest.error?.name || "DatabaseError",
-        });
-        this.database = null;
-        reject(new Error("Failed to open database"));
-      };
-
+      openRequest.onerror = () => reject(openRequest.error);
       openRequest.onsuccess = () => {
-        this.database = openRequest.result;
-        this.database.onversionchange = () => {
-          this.database.close();
+        const db = openRequest.result;
+        this.database = db;
+        db.onversionchange = () => {
+          db.close();
           this.database = null;
-          this.isInitialized = false;
         };
         resolve();
       };
     });
-  }
-
-  /**
-   * Get object store for database operations
-   * @param {string} mode - Transaction mode
-   * @returns {IDBObjectStore} Object store
-   */
-  getObjectStore(mode = "readwrite") {
-    if (!this.database) {
-      throw new Error(ERRORS.DATABASE_NOT_AVAILABLE);
-    }
-
-    const transaction = this.database.transaction([this.STORE_NAME], mode);
-    return transaction.objectStore(this.STORE_NAME);
-  }
-
-  /**
-   * Export database data
-   * @returns {Promise<Array>} Exported video records
-   */
-  async export() {
-    try {
-      const provider = this.providerFactory.getCurrentProvider();
-      if (!provider) {
-        throw new Error(ERRORS.PROVIDER_NOT_FOUND);
-      }
-
-      return await provider.getAllVideos({ includeDeleted: true });
-    } catch (error) {
-      logger.error("Failed to export data:", error);
-      throw error;
-    }
-  }
-
-  /**
-   * Import database data
-   * @param {Array} videos - Array of video records to import
-   * @returns {Promise<Object>} Import result with count
-   */
-  async import(videos) {
-    try {
-      if (!videos || !Array.isArray(videos)) {
-        throw new Error(ERRORS.INVALID_REQUEST);
-      }
-
-      const provider = this.providerFactory.getCurrentProvider();
-      if (!provider) {
-        throw new Error(ERRORS.PROVIDER_NOT_FOUND);
-      }
-
-      await provider.importVideos(videos);
-      return { count: videos.length };
-    } catch (error) {
-      logger.error("Failed to import data:", error);
-      throw error;
-    }
   }
 }
 
