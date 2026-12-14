@@ -65,7 +65,7 @@
   "action": {
     "default_title": "Watchmarker for Youtube Reloaded",
     "default_icon": {
-      "72": "content/icon.png"
+      "72": "content/toolbar-icon.png"
     },
     "default_popup": "popup.html"
   },
