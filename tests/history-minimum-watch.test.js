@@ -210,13 +210,13 @@ function resumePage(cards) {
 test("YouTube's resume position adds missing videos, never brief views or known ones", async (t) => {
   const { youtube, records } = setup(t);
   const provider = youtube.provider;
-  await provider.putVideo({
+  await provider.putRecord({
     strIdent: "kkkkkkkkkkk",
     strTitle: "Known",
     intTimestamp: cutoff - 86_400_000,
     intCount: 1,
   });
-  await provider.putVideo({
+  await provider.putRecord({
     strIdent: "ddddddddddd",
     strTitle: "Deleted",
     intTimestamp: cutoff - 86_400_000,
@@ -229,8 +229,10 @@ test("YouTube's resume position adds missing videos, never brief views or known 
     ok: true,
     text: async () =>
       resumePage([
+        ["mmmmmmmmmmm", "8:58", 10],
         ["mmmmmmmmmmm", "8:58", 59],
         ["fffffffffff", "1:22", 100],
+        ["fffffffffff", "1:22", 10],
         ["sssssssssss", "0:38", 100],
         ["lllllllllll", "27:28", 3],
         ["ppppppppppp", "18:57", 10],
@@ -239,7 +241,11 @@ test("YouTube's resume position adds missing videos, never brief views or known 
       ]),
   }));
   assert.equal((await youtube.previewHistory()).newCount, 2);
-  await youtube.synchronize();
+  assert.partialDeepStrictEqual(await youtube.synchronize(), {
+    totalSeen: 7,
+    newCount: 2,
+    skippedCount: 5,
+  });
   await youtube.synchronize();
   assert.deepEqual(
     [...records.keys()].sort(),

@@ -1,3 +1,8 @@
+import { Database } from "../extension/background/bg-database.js";
+import {
+  markHistoryChanged,
+  commitHistoryRevision,
+} from "../extension/history/history-event-storage.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -10,6 +15,11 @@ test("imports refresh thumbnails even when only partially successful", async (t)
   t.after(() => {
     globalThis.chrome = oldChrome;
   });
+  const previous = Database.database;
+  Database.database = {};
+  t.after(() => {
+    Database.database = previous;
+  });
   const messages = [];
   const revisions = [];
   globalThis.chrome = {
@@ -19,8 +29,14 @@ test("imports refresh thumbnails even when only partially successful", async (t)
       sendMessage: async (_id, message) => messages.push(message),
     },
   };
+  await withWatchmarkerRefresh(async () => "preview");
+  assert.deepEqual(messages, []);
+  assert.deepEqual(revisions, []);
   await assert.rejects(
     withWatchmarkerRefresh(async () => {
+      const tx = { db: Database.database };
+      markHistoryChanged(tx);
+      commitHistoryRevision(tx);
       throw new Error("Partial import");
     }),
     /Partial import/,
@@ -55,5 +71,18 @@ test("missing content scripts do not turn a saved watch into a failure", async (
       },
     },
   };
-  assert.equal(await withWatchmarkerRefresh(async () => "saved"), "saved");
+  const previous = Database.database;
+  Database.database = {};
+  t.after(() => {
+    Database.database = previous;
+  });
+  assert.equal(
+    await withWatchmarkerRefresh(async () => {
+      const tx = { db: Database.database };
+      markHistoryChanged(tx);
+      commitHistoryRevision(tx);
+      return "saved";
+    }),
+    "saved",
+  );
 });

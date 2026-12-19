@@ -42,21 +42,21 @@ export function summarizeWatchTime(
     row.estimated ? { ...row, milliseconds: count * 3_600_000 } : row,
   );
   const sum = (values) => values.reduce((total, { count }) => total + count, 0);
-  const totals = Object.fromEntries(
-    Object.entries(PERIODS)
-      .filter(([name]) => !compact || ["day", "week", "month"].includes(name))
-      .map(([name, range]) => [
-        name,
-        sum(
-          budgetWatchTime(valid, range.days ? now - range.days * DAY : 0, now),
-        ),
-      ]),
-  );
-  if (compact)
-    return {
-      totals,
-      estimatedTotal: sum(all.filter(({ row }) => row.estimated)),
-    };
+  const totals = {};
+  const includesEstimates = {};
+  for (const [name, range] of Object.entries(PERIODS)) {
+    if (compact && !["day", "week", "month"].includes(name)) continue;
+    const window = budgetWatchTime(
+      valid,
+      range.days ? now - range.days * DAY : 0,
+      now,
+    );
+    totals[name] = sum(window);
+    includesEstimates[name] = window.some(
+      ({ row, count }) => row.estimated && count > 0,
+    );
+  }
+  if (compact) return { totals, includesEstimates };
   const previous =
     period === "all"
       ? 0
@@ -95,6 +95,7 @@ export function summarizeWatchTime(
     firstAt: first ? firstAt : null,
     start,
     totals,
+    includesEstimates,
     daily: points(daily),
     timeline: points(timeline),
     weekdays,

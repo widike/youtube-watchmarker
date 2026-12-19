@@ -1,3 +1,5 @@
+import { Database } from "./bg-database.js";
+import { historyRevision } from "../history/history-event-storage.js";
 import { logger } from "../shared/logger.js";
 
 async function notifyHistoryView() {
@@ -35,12 +37,13 @@ export async function notifySyncChanges({ historyChanged, timeChanged }) {
   else if (timeChanged) await notifyHistoryView();
 }
 
-// Imports can partially succeed before failing. Refresh either way, without
-// making a successful history write depend on an open content-script recipient.
+// A failed source scan may still have committed earlier records.
 export async function withWatchmarkerRefresh(operation) {
+  const before = historyRevision(Database.database);
   try {
     return await operation();
   } finally {
-    await broadcastWatchState({ action: "youtube-refresh" });
+    if (historyRevision(Database.database) !== before)
+      await broadcastWatchState({ action: "youtube-refresh" });
   }
 }

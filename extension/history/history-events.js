@@ -31,13 +31,16 @@ export function mergeEvents(...sources) {
       !event ||
       typeof event.eventId !== "string" ||
       !event.eventId ||
+      event.eventId.includes("\0") ||
+      !event.eventId.isWellFormed() ||
       event.eventId.length > 1024
     )
       throw new Error("A stable watch event ID is required");
     const source = ["playback", "saved", "receipt"].includes(event.source)
       ? event.source
       : "saved";
-    const watchedAt = positiveTime(event.watchedAt);
+    // Receipts have no playback time, including those already queued locally.
+    const watchedAt = source === "receipt" ? 0 : positiveTime(event.watchedAt);
     if (!watchedAt && source !== "receipt")
       throw new Error("A watch timestamp is required");
     const next = {

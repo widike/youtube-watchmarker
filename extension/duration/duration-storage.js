@@ -1,9 +1,6 @@
+import { readRequest } from "../shared/indexeddb.js";
 import { prefixRange } from "../history/metadata-outbox.js";
-import {
-  META_STORE,
-  readRequest,
-  transactionDone,
-} from "../history/history-storage.js";
+import { META_STORE, transactionDone } from "../history/history-storage.js";
 import { WebEncryption } from "../providers/web-encryption.js";
 import {
   DURATION_PREFIX as PREFIX,

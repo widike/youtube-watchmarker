@@ -1,3 +1,4 @@
+import { sourceProvider } from "./support/memory-history.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { YoutubeManager } from "../extension/sources/bg-youtube.js";
@@ -43,12 +44,7 @@ function setup(t, initial, continuations, existing = []) {
   t.after(() => {
     globalThis.chrome = previousChrome;
   });
-  const manager = new YoutubeManager({
-    getVideo: async (id) => records.get(id),
-    putVideo: async (v) => {
-      records.set(v.strIdent, v);
-    },
-  });
+  const manager = new YoutubeManager(sourceProvider(records));
   return { manager, records, requested, stored };
 }
 

@@ -1,5 +1,6 @@
+import { readRequest } from "../shared/indexeddb.js";
 import { metadataOutbox, prefixRange } from "./metadata-outbox.js";
-import { META_STORE, readRequest, transactionDone } from "./history-storage.js";
+import { META_STORE, transactionDone } from "./history-storage.js";
 import {
   mergeWatchTime,
   normalizeWatchTime,

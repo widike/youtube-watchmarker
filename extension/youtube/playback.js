@@ -88,9 +88,19 @@
     }
 
     retrySettings() {
-      this.watchTime.reset(true);
-      this.session = null;
-      this.refresh();
+      if (!this.recordingEnabled()) {
+        this.watchTime.reset(true);
+        this.session = null;
+        return;
+      }
+      const session = this.currentSession();
+      if (!session) return;
+      session.settingsRevision = (session.settingsRevision || 0) + 1;
+      session.recordingDisabled = false;
+      session.reportedReasons = undefined;
+      void this.watchTime.flush();
+      if (session.reasons.size) void this.report(null, session);
+      else this.refresh();
     }
 
     handlePlayerEvent(event) {
@@ -136,8 +146,8 @@
 
     report(reason, session = this.currentSession()) {
       if (!session) return;
-      const newSignal = !session.reasons.has(reason);
-      session.reasons.add(reason);
+      const newSignal = reason && !session.reasons.has(reason);
+      if (newSignal) session.reasons.add(reason);
       if (session.watchedMilliseconds < watchmarker.MINIMUM_WATCH_MILLISECONDS)
         return;
       session.title = core.getCurrentVideoTitle() || session.title;
@@ -158,7 +168,7 @@
     }
 
     async sendReport(session) {
-      const { title } = session;
+      const { title, settingsRevision } = session;
       const reasons = [...session.reasons];
       session.reporting = true;
       try {
@@ -188,7 +198,9 @@
         session.reporting = false;
         if (
           session.title !== title ||
-          (!session.recorded && session.reasons.size !== reasons.length)
+          (!session.recorded &&
+            (session.reasons.size !== reasons.length ||
+              session.settingsRevision !== settingsRevision))
         )
           void this.sendReport(session);
       }

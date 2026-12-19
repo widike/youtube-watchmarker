@@ -1,7 +1,7 @@
 export const number = (value, digits = 0) =>
   Number(value).toLocaleString(undefined, { maximumFractionDigits: digits });
 export const escape = (value) =>
-  String(value).replace(
+  String(value ?? "").replace(
     /[&<>"']/g,
     (char) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[

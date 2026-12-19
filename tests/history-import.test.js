@@ -158,7 +158,7 @@ test("real export/import handlers retain events, imported counts and deletion ma
   assert.deepEqual(provider.read(), [original]);
 });
 
-test("wrapped large imports use the chunked import path", async (t) => {
+test("large imports reach storage in one atomic operation", async (t) => {
   const send = await extensionMessages(t);
   const provider = importProvider(t);
   const rows = Array.from({ length: 1001 }, (_, i) => ({
@@ -170,7 +170,7 @@ test("wrapped large imports use the chunked import path", async (t) => {
   assert.equal(result.totalItems, 1001);
   assert.deepEqual(
     provider.writes.map((chunk) => chunk.length),
-    [1000, 1],
+    [1001],
   );
   assert.equal(provider.read().length, 1001);
 });
@@ -183,6 +183,15 @@ test("invalid records fail before any chunk is written", async (t) => {
     null,
     {},
     { ...video, watchEvents: [{}] },
+    {
+      ...video,
+      watchEvents: [{ eventId: "receipt:a", source: "receipt", watchedAt: 1 }],
+    },
+    {
+      ...video,
+      watchEvents: [{ eventId: "a", source: "invalid", watchedAt: 1 }],
+    },
+    { ...video, strTitle: "bad\0title" },
     { ...video, strIdent: "short" },
     { ...video, intCount: 2147483648 },
     { ...video, intImportedCount: 2147483648 },
@@ -197,19 +206,45 @@ test("invalid records fail before any chunk is written", async (t) => {
   assert.deepEqual(provider.read(), [normalizeVideo(video)]);
 });
 
-test("the message router preserves a database failure after a partial import", async (t) => {
+test("the message router preserves an aborted database import error", async (t) => {
   const send = await extensionMessages(t);
   let writes = 0;
   t.mock.method(localHistory, "importVideos", async () => {
-    if (++writes === 2) throw new Error("Quota exceeded");
+    writes++;
+    throw new Error("Quota exceeded");
   });
   const result = await send("database-import", {
     data: JSON.stringify(Array.from({ length: 1001 }, () => video)),
   });
-  assert.equal(writes, 2);
+  assert.equal(writes, 1);
   assert.deepEqual(result, {
     success: false,
     code: "DATABASE_ERROR",
     error: "Database import failed: Quota exceeded",
   });
+});
+
+test("preflight rejects duplicate event conflicts and combined count overflow before storage", async (t) => {
+  const send = await extensionMessages(t);
+  const provider = importProvider(t);
+  const playback = (watchedAt) => ({
+    ...video,
+    intImportedCount: 0,
+    watchEvents: [{ eventId: "playback:one", source: "playback", watchedAt }],
+  });
+  const rows = Array.from({ length: 1000 }, (_, i) => ({
+    ...video,
+    strIdent: String(i).padStart(11, "0"),
+  }));
+  for (const [other, error] of [
+    [playback(101), /immutable/],
+    [{ ...video, intImportedCount: 2147483647 }, /limits/],
+  ]) {
+    const result = await send("database-import", {
+      data: JSON.stringify([playback(100), ...rows, other]),
+    });
+    assert.equal(result.success, false);
+    assert.match(result.error, error);
+  }
+  assert.deepEqual(provider.writes, []);
 });

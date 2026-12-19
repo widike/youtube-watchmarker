@@ -363,3 +363,37 @@ test("a title arriving during a watch request is sent after the first reply", as
   assert.equal(reports()[1].title, "Updated");
   assert.equal(reports()[1].sessionId, reports()[0].sessionId);
 });
+
+test("detector changes preserve one continuous playback and its first minute", async () => {
+  const { tracker, emit, watch, reports } = setup();
+  tracker.refresh();
+  await emit("playing");
+  await watch(30_000);
+  tracker.retrySettings();
+  await watch(40_000);
+  assert.equal(reports().length, 1);
+  tracker.retrySettings();
+  await watch(70_000);
+  assert.equal(reports().length, 1);
+  assert.equal(tracker.session.watchedMilliseconds, 140_000);
+  tracker.recordingEnabled = () => false;
+  tracker.retrySettings();
+  assert.equal(tracker.session, null);
+});
+
+test("enabling a detector retries retained time under the same playback identity", async () => {
+  const { tracker, emit, watch, reports } = setup();
+  const send = tracker.backgroundClient.send;
+  tracker.backgroundClient.send = async () => ({
+    success: true,
+    recordingDisabled: true,
+  });
+  await emit("playing");
+  await watch(60_000);
+  const id = tracker.session.sessionId;
+  tracker.backgroundClient.send = send;
+  tracker.retrySettings();
+  await new Promise(setImmediate);
+  assert.equal(reports()[0].sessionId, id);
+  assert.equal(tracker.watchTime.pending.size, 0);
+});

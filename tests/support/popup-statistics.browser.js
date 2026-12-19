@@ -56,7 +56,7 @@ export async function verifyPopupStatistics({ $, assert, waitFor }) {
     ...stats,
     time: {
       ...stats.time,
-      estimatedTotal: 1,
+      includesEstimates: { day: true, week: true, month: true },
       totals: { day: 24, week: 168, month: 720 },
     },
   });

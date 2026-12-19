@@ -1,6 +1,6 @@
 import { isValidVideoId } from "../shared/validation.js";
 import { fixUtf8DoubleEncoding } from "../shared/text-utils.js";
-import { normalizeVideo } from "./history-records.js";
+import { mergeVideo, normalizeVideo } from "./history-records.js";
 
 function escapeJsonControlCharacter(character) {
   switch (character) {
@@ -103,7 +103,26 @@ function normalizeImportedVideo(video) {
     throw new Error("Imported watch count exceeds database limits");
   if (!Number.isSafeInteger(count) || count < 1 || count > 2147483647)
     throw new Error("Watch count exceeds database limits");
-  const normalized = normalizeVideo({
+  if (title.includes("\0") || !title.isWellFormed())
+    throw new Error("Invalid video title");
+  if (video.watchEvents !== undefined) {
+    if (!Array.isArray(video.watchEvents))
+      throw new Error("Expected watch events");
+    for (const event of video.watchEvents) {
+      if (
+        !["saved", "playback", "receipt"].includes(event?.source) ||
+        (event.precision !== undefined &&
+          !["day", "inferred", "exact"].includes(event.precision)) ||
+        !Number.isSafeInteger(event.observedDeletion ?? 0) ||
+        event.observedDeletion < 0 ||
+        (event.source === "receipt"
+          ? event.watchedAt !== 0
+          : !Number.isSafeInteger(event.watchedAt) || event.watchedAt <= 0)
+      )
+        throw new Error("Invalid watch event");
+    }
+  }
+  return normalizeVideo({
     strIdent,
     intTimestamp:
       Number.isFinite(timestamp) && timestamp > 0 ? Math.floor(timestamp) : 0,
@@ -114,9 +133,6 @@ function normalizeImportedVideo(video) {
     intImportedCount,
     watchEvents: video.watchEvents,
   });
-  if (normalized.intCount > 2147483647)
-    throw new Error("Combined watch count exceeds database limits");
-  return normalized;
 }
 
 function getImportRows(parsedData) {
@@ -179,15 +195,19 @@ export function parseHistoryImport(rawData) {
       "Invalid database format. Expected a video array or a Watchmarker export containing objVideos.",
     );
   }
-  // Validate the entire file before the handler writes any import chunks.
-  return rows.map((video, index) => {
+  // Detect conflicting event identities even across distant rows in the file.
+  const videos = new Map();
+  rows.forEach((video, index) => {
     if (!video || typeof video !== "object" || Array.isArray(video)) {
       throw new Error("Invalid database format. Expected video records.");
     }
     try {
-      return normalizeImportedVideo(video);
+      const row = normalizeImportedVideo(video);
+      const previous = videos.get(row.strIdent);
+      videos.set(row.strIdent, previous ? mergeVideo(previous, row) : row);
     } catch (error) {
       throw new Error(`Row ${index + 1}: ${error.message}`, { cause: error });
     }
   });
+  return [...videos.values()];
 }

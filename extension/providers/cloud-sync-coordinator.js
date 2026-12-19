@@ -1,3 +1,4 @@
+import { readRequest } from "../shared/indexeddb.js";
 import { supabaseDatabaseProvider } from "./supabase-database-provider.js";
 import { credentialStorage } from "./credential-storage.js";
 import { Database } from "../background/bg-database.js";
@@ -13,7 +14,6 @@ import {
   OUTBOX_STORE,
   readMetadata,
   writeMetadata,
-  readRequest,
   acknowledgeVideos,
 } from "../history/history-storage.js";
 
@@ -63,7 +63,7 @@ export class CloudSyncCoordinator {
     const db = this.databaseManager.database;
     const session = await credentialStorage.getSession();
     const empty = emptySyncCounts();
-    if (!session) return { success: true, ...empty };
+    if (!session) return { success: true, configured: false, ...empty };
     const previous = (await readMetadata(db, "syncStatus")) || {};
     const now = Date.now();
     // Only check queues during the idle interval. A due poll runs regardless
@@ -73,7 +73,12 @@ export class CloudSyncCoordinator {
         shouldSync(previous, { now, pending: true }) &&
         (await hasPendingUploads(db));
       if (!pending && !request.forceDownload)
-        return { ...previous, ...empty, success: !previous.error };
+        return {
+          ...previous,
+          ...empty,
+          configured: true,
+          success: !previous.error,
+        };
     }
 
     let result;
@@ -96,7 +101,7 @@ export class CloudSyncCoordinator {
     };
     await notifySyncChanges(status);
     await writeMetadata(db, "syncStatus", status);
-    return status;
+    return { ...status, configured: true };
   }
 
   async performCloudSync(session) {

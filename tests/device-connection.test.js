@@ -14,6 +14,15 @@ const configuration = {
 const token = "KMTPXR";
 const owner = "00000000-0000-0000-0000-000000000001";
 
+test("manual sync reports a disconnected device without a successful backup time", async (t) => {
+  const send = await extensionMessages(t);
+  t.mock.method(credentialStorage, "getSession", async () => null);
+  const result = await send("sync-manager-sync-now");
+  assert.equal(result.success, true);
+  assert.equal(result.configured, false);
+  assert.equal(result.lastSuccess, undefined);
+});
+
 function setup(t) {
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({ configuration }),

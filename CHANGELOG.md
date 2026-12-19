@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.4.2 (2026-12-19)
+
+- Backup imports validate watch events and commit the entire file together
+  with pending cloud uploads. A conflict or storage failure leaves existing
+  history intact.
+- Playback keeps its measured time when you change watch detectors, as long
+  as one detector remains enabled. Watch-time updates are batched and retried.
+- Browser and YouTube imports preserve deletions and avoid duplicate watches.
+  YouTube history recognizes more date labels and considers stronger evidence
+  when the same video appears twice on one day.
+- The sync panel shows the actual backup status and reports failed sources
+  when you sync all. Unchanged history no longer triggers thumbnail refreshes.
+- The popup previews recent history while search results load and flags
+  estimated watch time only for the periods it affects. Sorting by title is
+  faster, and date filters exclude future timestamps.
+- The Chrome toolbar uses a dedicated Watchmarker icon.
+
+Extract the ZIP into the existing extension folder, reload it at
+`chrome://extensions`, and refresh open YouTube tabs. No new Supabase
+migrations are needed.
+
+[Full changelog](https://github.com/widike/youtube-watchmarker/compare/v1.4.1...v1.4.2)
+
 ## 1.4.1 (2026-12-09)
 
 - Background YouTube history sync reads only the days since its last completed

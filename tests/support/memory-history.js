@@ -2,6 +2,25 @@ import {
   mergeVideo,
   normalizeVideo,
 } from "../../extension/history/history-records.js";
+import { mergeSourceVideo } from "../../extension/history/history-source.js";
+
+export function sourceProvider(records, writes = []) {
+  return {
+    getVideo: async (id) => records.get(id),
+    putVideo: async (incoming, options) => {
+      const previous = records.get(incoming.strIdent);
+      const video = mergeSourceVideo(previous, incoming, options);
+      if (
+        previous &&
+        JSON.stringify(normalizeVideo(previous)) === JSON.stringify(video)
+      )
+        return "skipped";
+      records.set(video.strIdent, video);
+      writes.push(video);
+      return previous ? "updated" : "created";
+    },
+  };
+}
 
 // Lightweight provider for routing/title tests. Transaction durability is tested
 // separately against Chrome's real IndexedDB implementation.
@@ -10,8 +29,8 @@ export function memoryHistory(initial = []) {
     initial.map((video) => [video.strIdent, normalizeVideo(video)]),
   );
   const provider = {
-    getVideo: async (id) => records.get(id),
-    putVideo: async (video) => {
+    ...sourceProvider(records),
+    putRecord: async (video) => {
       records.set(
         video.strIdent,
         mergeVideo(records.get(video.strIdent), video),
@@ -58,7 +77,7 @@ export function memoryHistory(initial = []) {
               },
             ],
       });
-      await provider.putVideo(video);
+      await provider.putRecord(video);
       return provider.getVideo(id);
     },
   };

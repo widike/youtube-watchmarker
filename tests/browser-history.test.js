@@ -1,3 +1,4 @@
+import { sourceProvider } from "./support/memory-history.js";
 import { extractHistoryVideoId } from "../extension/sources/browser-history-parser.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -57,14 +58,13 @@ function setup(
   t.after(() => {
     globalThis.chrome = oldChrome;
   });
-  const manager = new HistoryManager({
-    getVideo: async (id) => records.get(id),
-    putVideo: async (v) => {
-      if (v.strIdent === failVideo) throw new Error("Database write failed");
-      writes.push(v);
-      records.set(v.strIdent, v);
-    },
-  });
+  const provider = sourceProvider(records, writes);
+  const put = provider.putVideo;
+  provider.putVideo = async (video, options) => {
+    if (video.strIdent === failVideo) throw new Error("Database write failed");
+    return put(video, options);
+  };
+  const manager = new HistoryManager(provider);
   return { manager, records, searches, writes };
 }
 

@@ -1,9 +1,10 @@
+import { readRequest } from "../shared/indexeddb.js";
 import { DATABASE } from "../shared/constants.js";
 import { EVENT_STORE } from "./history-event-storage.js";
 import { historyEntries, newestFirst } from "./history-events.js";
 import { IMPORT_CORRECTION } from "./history-import-corrections.js";
 import { isDeleted } from "./history-records.js";
-import { readRequest, transactionDone } from "./history-storage.js";
+import { transactionDone } from "./history-storage.js";
 
 // Read only the newest events while the worker builds the full search index.
 // The worker alone owns schema creation and upgrades.

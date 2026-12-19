@@ -38,6 +38,7 @@ export async function synchronizeYouTubeSource(
   };
   let failedCount = 0;
   const seenVideos = new Set();
+  const unqualified = new Set();
   const previewIds = new Set();
   // The feed is newest first: a page lying entirely in days that a completed
   // scan already imported means no later page holds anything new.
@@ -49,20 +50,22 @@ export async function synchronizeYouTubeSource(
     for (const video of videos) {
       const occurrence = `${video.strIdent}:${video.intTimestamp || 0}`;
       if (seenVideos.has(occurrence)) continue;
-      seenVideos.add(occurrence);
-      result.totalSeen++;
       const historical = !historicalOnly || isHistoricalWatch(video, cutoff);
       if (!historical && !isMeasuredWatch(video)) {
-        result.skippedCount++;
+        unqualified.add(occurrence);
         continue;
       }
+      // A later card for this day can provide stronger evidence.
+      unqualified.delete(occurrence);
+      seenVideos.add(occurrence);
+      result.totalSeen++;
       if (preview) {
         previewIds.add(video.strIdent);
         continue;
       }
       try {
         // A resume position cannot date a replay, so it only fills gaps.
-        const { status } = await manager.upsertSourceVideo(video, {
+        const status = await manager.upsertSourceVideo(video, {
           createOnly: !historical,
         });
         if (status === "created") result.newCount++;
@@ -120,6 +123,8 @@ export async function synchronizeYouTubeSource(
       nextToken = covered(parsed.videos) ? null : parsed.nextToken;
     }
     if (preview) return await summarizeSource(previewIds, provider, { signal });
+    result.totalSeen += unqualified.size;
+    result.skippedCount += unqualified.size;
     if (failedCount)
       throw new Error(
         `Could not store ${failedCount} ${label} videos; retry the sync.`,

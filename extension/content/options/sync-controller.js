@@ -86,16 +86,12 @@ export class SyncController {
     this.syncingCloud = true;
     try {
       setButtonBusy(this.elements.syncDatabaseButton, "Syncing…");
-      renderSyncStatus(this.elements.syncSummary, {
-        configured: true,
-        inProgress: true,
-      });
-
       let response = await this.client.sendMessage({
         action: "sync-manager-sync-now",
       });
 
       while (response?.success && response.inProgress) {
+        renderSyncStatus(this.elements.syncSummary, response);
         await this.refreshSearch();
         response = await this.client.sendMessage({
           action: "sync-manager-sync-now",
@@ -107,11 +103,8 @@ export class SyncController {
         throw new Error(response?.error || "Sync failed");
       }
 
-      renderSyncStatus(this.elements.syncSummary, {
-        configured: true,
-        inProgress: response.inProgress,
-        lastSuccess: response.inProgress ? undefined : Date.now(),
-      });
+      renderSyncStatus(this.elements.syncSummary, response);
+      if (!response.configured) return;
       await this.onDataChanged();
       await this.refreshSearch();
     } catch (error) {
@@ -158,9 +151,11 @@ export class SyncController {
         sources.map(({ action }) => this.client.sendMessage({ action })),
       );
       let total = 0;
+      let failed = false;
       const summary = responses.map((result, index) => {
         const { label } = sources[index];
         if (result.status !== "fulfilled" || !result.value?.success) {
+          failed = true;
           return `${label}: failed`;
         }
 
@@ -169,7 +164,9 @@ export class SyncController {
         return `${label}: ${stats.added} added, ${stats.updated} updated`;
       });
 
-      this.feedback.success(summary.join(" · "));
+      const message = summary.join(" · ");
+      if (failed) this.feedback.error(message);
+      else this.feedback.success(message);
       await this.onDataChanged();
 
       if (total > 0) {

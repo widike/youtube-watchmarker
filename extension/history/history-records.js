@@ -24,12 +24,15 @@ export function normalizeVideo(video) {
           (Number.isSafeInteger(count) && count > 0 ? count : 1) - playbacks,
         );
   const intUnknownCount = Math.max(0, intImportedCount - savedCount);
+  const intCount = Math.max(1, intUnknownCount + known.length);
+  if (intCount > 2147483647 || intImportedCount > 2147483647)
+    throw new Error("Combined watch count exceeds database limits");
   return {
     strIdent,
     intTimestamp:
       Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : 0,
     strTitle: String(video.strTitle || ""),
-    intCount: Math.max(1, intUnknownCount + known.length),
+    intCount,
     intUnknownCount,
     intImportedCount,
     watchEvents,

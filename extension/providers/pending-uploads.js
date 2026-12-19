@@ -1,9 +1,6 @@
+import { readRequest } from "../shared/indexeddb.js";
 import { prefixRange } from "../history/metadata-outbox.js";
-import {
-  META_STORE,
-  OUTBOX_STORE,
-  readRequest,
-} from "../history/history-storage.js";
+import { META_STORE, OUTBOX_STORE } from "../history/history-storage.js";
 import { TIME_OUTBOX } from "../history/watch-time-records.js";
 import { DURATION_OUTBOX } from "../duration/duration-records.js";
 import { getBlockedVideoStore } from "../background/blocked-videos.js";

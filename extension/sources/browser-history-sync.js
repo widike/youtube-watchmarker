@@ -1,11 +1,9 @@
 import { logger } from "../shared/logger.js";
-import { isValidVideoTitle } from "../shared/validation.js";
 import {
   extractHistoryVideoId,
   mergeHistoryItem,
 } from "./browser-history-parser.js";
 import { searchBrowserHistory } from "./browser-history-search.js";
-import { mergeSourceVideo } from "../history/history-source.js";
 import { summarizeSource } from "./source-preview.js";
 import { historyImportCutoff } from "../history/history-import-policy.js";
 
@@ -73,41 +71,16 @@ export async function synchronizeBrowserHistory(
     }
     for (const video of videos.values()) {
       try {
-        const existing = await provider.getVideo(video.strIdent);
-        if (existing && skipExisting) {
+        const status = await provider.putVideo(video, {
+          createOnly: skipExisting,
+          preferExistingTitle: true,
+        });
+        if (status === "skipped") {
           result.skippedCount++;
           continue;
         }
-        const merged = mergeSourceVideo(
-          existing
-            ? {
-                ...existing,
-                strTitle: isValidVideoTitle(existing.strTitle)
-                  ? existing.strTitle
-                  : video.strTitle,
-              }
-            : null,
-          {
-            ...video,
-            strTitle: isValidVideoTitle(existing?.strTitle)
-              ? existing.strTitle
-              : video.strTitle || existing?.strTitle || "",
-          },
-        );
-        const changed =
-          !existing ||
-          merged.intTimestamp !== existing.intTimestamp ||
-          merged.strTitle !== (existing.strTitle || "") ||
-          merged.intCount !== (existing.intCount || 1) ||
-          JSON.stringify(merged.watchEvents) !==
-            JSON.stringify(existing.watchEvents);
-        if (!changed) {
-          result.skippedCount++;
-          continue;
-        }
-        await provider.putVideo(merged);
-        if (existing) result.updatedCount++;
-        else result.newCount++;
+        if (status === "created") result.newCount++;
+        else result.updatedCount++;
       } catch (error) {
         failedCount++;
         logger.error(

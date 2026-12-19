@@ -161,6 +161,7 @@
               ]);
             return bucket;
           });
+          const { settingsRevision } = session;
           const reasons = [...(session.reasons || [])];
           const response = await this.client.send({
             action: "youtube-watch-time",
@@ -175,6 +176,7 @@
           if (!response?.success) return;
           session.recordingDisabled =
             response.recordingDisabled === true &&
+            session.settingsRevision === settingsRevision &&
             reasons.length === (session.reasons?.size || 0);
           if (response.recordingDisabled) {
             if (session.closed && session.recordingDisabled)

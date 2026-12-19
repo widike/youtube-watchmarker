@@ -1,13 +1,8 @@
+import { readRequest } from "../shared/indexeddb.js";
+
 const DATABASE_NAME = "youtube-watchmarker-secure-storage";
 const STORE_NAME = "encryption-keys";
 const KEY_ID = "supabase-credentials";
-
-function requestResult(request) {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -24,7 +19,7 @@ async function readKey() {
   const database = await openDatabase();
   try {
     const transaction = database.transaction(STORE_NAME, "readonly");
-    return await requestResult(transaction.objectStore(STORE_NAME).get(KEY_ID));
+    return await readRequest(transaction.objectStore(STORE_NAME).get(KEY_ID));
   } finally {
     database.close();
   }

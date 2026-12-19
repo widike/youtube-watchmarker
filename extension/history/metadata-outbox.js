@@ -1,4 +1,5 @@
-import { META_STORE, readRequest, transactionDone } from "./history-storage.js";
+import { readRequest } from "../shared/indexeddb.js";
+import { META_STORE, transactionDone } from "./history-storage.js";
 
 export function prefixRange(prefix, after = "") {
   return IDBKeyRange.bound(prefix + after, prefix + "\uffff", Boolean(after));

@@ -1,3 +1,4 @@
+import { readRequest } from "../shared/indexeddb.js";
 import { DATABASE } from "../shared/constants.js";
 import { isDeleted, normalizeVideo } from "./history-records.js";
 import {
@@ -8,7 +9,6 @@ import {
 import {
   META_STORE,
   OUTBOX_STORE,
-  readRequest,
   transactionDone,
 } from "./history-storage.js";
 import { dayKey } from "../statistics/statistics-dates.js";

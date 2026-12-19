@@ -11,9 +11,9 @@ import {
 import {
   historyRows,
   videoCard,
-  escapeHtml,
   emptyHistoryMarkup,
 } from "./history-library.js";
+import { escape as escapeHtml } from "./statistics-format.js";
 import { observeThumbnails } from "./history-thumbnails.js";
 
 // The same adapter supports the popup's scroll region and the library window.

@@ -70,9 +70,10 @@ export class HistorySync {
           "getVideoPage",
           "strIdent",
           async (rows) => {
-            counts.historyChanged += await saveVideos(this.db, rows, {
+            const { changed } = await saveVideos(this.db, rows, {
               pending: false,
             });
+            counts.historyChanged += changed;
             counts.downloaded += rows.length;
           },
         ],

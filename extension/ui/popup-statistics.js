@@ -8,7 +8,7 @@ const periods = [
 
 function watchTime(stats, period) {
   const hours = stats.time.totals[period];
-  const estimated = stats.time.estimatedTotal > 0;
+  const estimated = stats.time.includesEstimates[period];
   const minutes = Math.floor(hours * 60);
   const unit = (value, label) =>
     `${value}<span class="stats-peek-unit">${label}</span>`;

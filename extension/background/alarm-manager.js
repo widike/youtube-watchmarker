@@ -11,18 +11,9 @@ export async function ensurePeriodicAlarm(name, periodInMinutes) {
     await chrome.alarms.create(name, { periodInMinutes });
 }
 
-export async function ensureSourceAlarm() {
-  const { sync_interval_minutes: interval } = await chrome.storage.sync.get([
-    "sync_interval_minutes",
-  ]);
-  const minutes =
-    Number.isFinite(interval) && interval > 0 ? Math.max(interval, 0.5) : 60;
-  await ensurePeriodicAlarm(SOURCE_SYNC_ALARM, minutes);
-}
-
 export async function ensurePeriodicAlarms() {
   await Promise.all([
-    ensureSourceAlarm(),
+    ensurePeriodicAlarm(SOURCE_SYNC_ALARM, 60),
     ensurePeriodicAlarm(HISTORY_SYNC_ALARM, 0.5),
     ensurePeriodicAlarm(DURATION_EXPIRY_ALARM, 60),
   ]);

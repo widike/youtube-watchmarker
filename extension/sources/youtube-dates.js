@@ -1,6 +1,5 @@
 import { decodeHtmlEntitiesAndFixEncoding } from "../shared/text-utils.js";
 
-const DAY_IN_MS = 24 * 60 * 60 * 1000;
 const MONTH_NAMES =
   "jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december";
 const germanMonths = new Map(
@@ -54,7 +53,8 @@ export function parseYouTubeDateText(dateText, now = new Date()) {
   const text = decodeHtmlEntitiesAndFixEncoding(dateText)
     .replace(/<[^>]*>/g, " ")
     .replace(/\s+/g, " ")
-    .trim();
+    .trim()
+    .replace(/^(added|watched|viewed|liked)\s+(on\s+)?/i, "");
 
   if (!text) {
     return null;
@@ -62,15 +62,15 @@ export function parseYouTubeDateText(dateText, now = new Date()) {
 
   const lowerText = text.toLowerCase();
 
-  if (lowerText.includes("today") || lowerText.includes("heute")) {
+  if (lowerText === "today" || lowerText === "heute") {
     return startOfLocalDay(now);
   }
 
-  if (lowerText.includes("yesterday") || lowerText.includes("gestern")) {
+  if (["yesterday", "gestern", "vorgestern"].includes(lowerText)) {
     return new Date(
       now.getFullYear(),
       now.getMonth(),
-      now.getDate() - 1,
+      now.getDate() - (lowerText === "vorgestern" ? 2 : 1),
     ).getTime();
   }
 
@@ -140,43 +140,39 @@ export function parseYouTubeDateText(dateText, now = new Date()) {
     return timestamp;
   }
 
-  const absoluteText = text
-    .replace(/^(added|watched|viewed|liked)\s+(on\s+)?/i, "")
-    .trim();
+  function calendarDate(month, day, year) {
+    const date = new Date(Number(year || now.getFullYear()), month, day);
+    if (!year && date > now)
+      date.setFullYear(date.getFullYear() - 1, month, day);
+    return date.getMonth() === month && date.getDate() === day
+      ? date.getTime()
+      : null;
+  }
 
-  const german = absoluteText
+  const german = text
     .toLowerCase()
     .match(/^(\d{1,2})\.\s+([a-zäöü]+)\.?(?:\s+(\d{4}))?$/);
   if (german) {
     const [, day, label, year] = german;
     const month = germanMonths.get(label);
     if (month === undefined) return null;
-    const date = new Date(
-      Number(year || now.getFullYear()),
-      month,
-      Number(day),
-    );
-    if (!year && date.getTime() > now.getTime())
-      date.setFullYear(date.getFullYear() - 1);
-    return date.getMonth() === month && date.getDate() === Number(day)
-      ? date.getTime()
-      : null;
+    return calendarDate(month, Number(day), year);
   }
 
-  const monthDayMatch = absoluteText.match(
-    new RegExp(`^(${MONTH_NAMES})\\.?\\s+\\d{1,2}$`, "i"),
+  const english = text.match(
+    new RegExp(
+      "^(" + MONTH_NAMES + ")\\.?\\s+(\\d{1,2})(?:,?\\s+(\\d{4}))?$",
+      "i",
+    ),
   );
-  const candidateText = monthDayMatch
-    ? `${absoluteText}, ${now.getFullYear()}`
-    : absoluteText;
-  let parsedDate = new Date(candidateText);
-
+  if (english) {
+    const [, label, day, year] = english;
+    const month = new Date(label + " 1, 2000").getMonth();
+    return calendarDate(month, Number(day), year);
+  }
+  const parsedDate = new Date(text);
   if (Number.isNaN(parsedDate.getTime())) {
     return null;
-  }
-
-  if (monthDayMatch && parsedDate.getTime() > now.getTime() + DAY_IN_MS) {
-    parsedDate = new Date(`${absoluteText}, ${now.getFullYear() - 1}`);
   }
 
   return startOfLocalDay(parsedDate);

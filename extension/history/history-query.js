@@ -2,6 +2,8 @@ import { newestFirst } from "./history-events.js";
 import { searchText } from "../shared/search-text.js";
 import { titleWords } from "../statistics/statistics-words.js";
 
+const titleOrder = new Intl.Collator(undefined, { sensitivity: "base" });
+
 // Search and filtering happen before loading a batch, across the complete library.
 export function queryHistory(
   videos,
@@ -27,7 +29,12 @@ export function queryHistory(
           start.getDate() - days,
         ).getTime();
   const matches = videos.filter((video) => {
-    if (cutoff && (!video.intTimestamp || video.intTimestamp < cutoff))
+    if (
+      cutoff &&
+      (!video.intTimestamp ||
+        video.intTimestamp < cutoff ||
+        video.intTimestamp > now)
+    )
       return false;
     if (group) return titleWords(video.strTitle).includes(group);
     if (!terms.length) return true;
@@ -41,9 +48,8 @@ export function queryHistory(
       newestFirst(a, b),
     most: (a, b) => (b.intCount || 1) - (a.intCount || 1) || newestFirst(a, b),
     title: (a, b) =>
-      (a.strTitle || "").localeCompare(b.strTitle || "", undefined, {
-        sensitivity: "base",
-      }) || newestFirst(a, b),
+      titleOrder.compare(a.strTitle || "", b.strTitle || "") ||
+      newestFirst(a, b),
   };
   return matches.sort(comparators[sort] || newestFirst);
 }

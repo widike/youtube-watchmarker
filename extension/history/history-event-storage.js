@@ -1,3 +1,4 @@
+import { readRequest } from "../shared/indexeddb.js";
 import { DATABASE } from "../shared/constants.js";
 
 export const EVENT_STORE = "watchEvents";
@@ -21,13 +22,10 @@ export function commitHistoryRevision(transaction) {
 export async function knownPlaybackEvents(db, plays) {
   const tx = db.transaction(EVENT_STORE, "readonly");
   const store = tx.objectStore(EVENT_STORE);
-  const requests = plays.map(
-    ({ videoId, playbackId }) =>
-      new Promise((resolve, reject) => {
-        const request = store.getKey([videoId, `playback:${playbackId}`]);
-        request.onsuccess = () => resolve(Boolean(request.result));
-        request.onerror = () => reject(request.error);
-      }),
+  const requests = plays.map(({ videoId, playbackId }) =>
+    readRequest(store.getKey([videoId, "playback:" + playbackId])).then(
+      Boolean,
+    ),
   );
   return Promise.all(requests);
 }

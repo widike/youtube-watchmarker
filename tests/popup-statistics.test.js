@@ -89,10 +89,46 @@ for (const [name, options] of Object.entries({
     for (const period of ["day", "week", "month"]) {
       assert.equal(compact.totals[period], full.totals[period]);
       assert.equal(compact.time.totals[period], full.time.totals[period]);
+      assert.equal(
+        compact.time.includesEstimates[period],
+        full.time.includesEstimates[period],
+      );
     }
-    assert.equal(compact.time.estimatedTotal, full.time.estimatedTotal);
+
     assert.equal(popupStatistics(compact), popupStatistics(full));
     assert.equal(Object.hasOwn(compact, "words"), false);
     assert.equal(Object.hasOwn(compact.time, "daily"), false);
   });
 }
+
+test("the popup flags only periods containing estimated time", () => {
+  const strIdent = "abcdefghijk";
+  const recent = {
+    strIdent,
+    intTimestamp: now - 120000,
+    watchEvents: [event("recent", now - 120000)],
+  };
+  const old = { strIdent: "bbbbbbbbbbb", intTimestamp: now - 10 * DAY };
+  const compact = summarizePopupHistory([old, recent], {
+    now,
+    time: [
+      {
+        strIdent,
+        eventId: "recent",
+        minute: now - 120000,
+        from: now - 120000,
+        to: now - 60000,
+        milliseconds: 60000,
+      },
+    ],
+    durations: [
+      { strIdent: old.strIdent, seconds: 3600, expiresAt: now + DAY },
+    ],
+  });
+  assert.deepEqual(compact.time.includesEstimates, {
+    day: false,
+    week: false,
+    month: true,
+  });
+  assert.equal(popupStatistics(compact).match(/≈/g).length, 1);
+});

@@ -1,3 +1,4 @@
+import { readRequest } from "../shared/indexeddb.js";
 import { validInterval, validateCoverage } from "./watch-time-records.js";
 import {
   watchTimeForVideos,
@@ -5,7 +6,7 @@ import {
   putWatchTimes,
 } from "./watch-time-replication.js";
 import { EVENT_STORE } from "./history-event-storage.js";
-import { META_STORE, readRequest, transactionDone } from "./history-storage.js";
+import { META_STORE, transactionDone } from "./history-storage.js";
 import { DATABASE } from "../shared/constants.js";
 import { isValidVideoId } from "../shared/validation.js";
 

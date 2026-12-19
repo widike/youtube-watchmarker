@@ -186,7 +186,7 @@ test("missing live titles are recovered from history after recording a qualified
   provider.repairVideoTitle = async (videoId, title) => {
     const video = await provider.getVideo(videoId);
     assert.equal(video.intCount, 1);
-    await provider.putVideo({ ...video, strTitle: title });
+    await provider.putRecord({ ...video, strTitle: title });
     return title;
   };
   const report = { ...event("progress"), videoId: "bbbbbbbbbbb", title: "" };

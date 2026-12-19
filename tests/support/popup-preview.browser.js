@@ -1,7 +1,7 @@
+import { readRequest } from "/extension/shared/indexeddb.js";
 import { DATABASE } from "/extension/shared/constants.js";
 import {
   upgradeHistoryStorage,
-  readRequest,
   transactionDone,
 } from "/extension/history/history-storage.js";
 import {

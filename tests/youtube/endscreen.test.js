@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
@@ -80,14 +81,22 @@ test(
         });
       });
       clearTimeout(timer);
-      const targets = await fetch(`http://${endpoint.host}/json/list`).then(
-        (res) => res.json(),
-      );
-      socket = new WebSocket(
-        targets.find(
-          (target) => target.type === "page" && target.url === fixtureUrl,
-        ).webSocketDebuggerUrl,
-      );
+      // Chrome can advertise the URL before it replaces the initial document.
+      let page;
+      const deadline = Date.now() + 10000;
+      do {
+        const targets = await fetch(`http://${endpoint.host}/json/list`).then(
+          (res) => res.json(),
+        );
+        page = targets.find(
+          (target) =>
+            target.url === fixtureUrl &&
+            target.title === "Watchmarker end screen",
+        );
+        if (!page) await delay(50);
+      } while (!page && Date.now() < deadline);
+      assert.ok(page, "Chrome did not load the end-screen fixture");
+      socket = new WebSocket(page.webSocketDebuggerUrl);
       await new Promise((resolve, reject) => {
         socket.addEventListener("open", resolve, { once: true });
         socket.addEventListener("error", reject, { once: true });

@@ -10,20 +10,13 @@ export async function handleDatabaseExport() {
 }
 
 export async function handleDatabaseImport({ data }) {
-  // Validate the entire file before committing the first batch.
   const rows = parseHistoryImport(data);
-  const size = rows.length > 50_000 ? 500 : rows.length > 10_000 ? 750 : 1000;
   try {
-    for (let start = 0; start < rows.length; start += size) {
-      await localHistory.importVideos(rows.slice(start, start + size));
-    }
+    await localHistory.importVideos(rows);
   } catch (error) {
     throw new DatabaseError("import", error);
   }
-  return {
-    totalItems: rows.length,
-    totalChunks: Math.ceil(rows.length / size),
-  };
+  return { totalItems: rows.length };
 }
 
 export async function handleDatabaseSize() {

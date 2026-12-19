@@ -1,13 +1,29 @@
-import { mergeVideo, normalizeVideo } from "./history-records.js";
+import { isValidVideoTitle } from "../shared/validation.js";
+import { normalizeVideoTitle } from "../shared/text-utils.js";
+import { isDeleted, mergeVideo, normalizeVideo } from "./history-records.js";
 import { dayKey } from "../statistics/statistics-dates.js";
 
 /** Import observations only when this video/timestamp is not already saved. */
-export function mergeSourceVideo(existing, source) {
-  if (!existing) return normalizeVideo(source);
+export function mergeSourceVideo(
+  existing,
+  source,
+  { createOnly = false, preferExistingTitle = false } = {},
+) {
+  const title = normalizeVideoTitle(source.strTitle);
+  const incoming = normalizeVideo({
+    ...source,
+    strTitle: isValidVideoTitle(title) ? title : "",
+  });
+  if (!existing) return incoming;
   const previous = normalizeVideo(existing);
-  const incoming = normalizeVideo(source);
-  // An undated like cannot establish an additional watch of a known video.
-  if (!incoming.intTimestamp && !incoming.watchEvents.length) return previous;
+  if (createOnly || isDeleted(previous) || !incoming.intTimestamp)
+    return previous;
+  if (
+    !incoming.strTitle ||
+    (preferExistingTitle && isValidVideoTitle(previous.strTitle))
+  )
+    incoming.strTitle = previous.strTitle;
+  else previous.strTitle = incoming.strTitle;
   const known = previous.watchEvents.filter(
     (event) => event.source !== "receipt",
   );

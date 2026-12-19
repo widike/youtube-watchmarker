@@ -1,3 +1,4 @@
+import { escape as escapeHtml } from "./statistics-format.js";
 import { isValidVideoId } from "../shared/validation.js";
 import { describeWatchDate } from "./date-utils.js";
 import { videoStatisticsMarkup } from "./history-video-statistics.js";
@@ -10,16 +11,6 @@ const dayFormatter = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
 });
 const number = (value) => Number(value).toLocaleString();
-
-export function escapeHtml(value) {
-  return String(value ?? "").replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        character
-      ],
-  );
-}
 
 export function historyDay(timestamp, now = new Date()) {
   if (!Number.isFinite(Number(timestamp)) || Number(timestamp) <= 0) return "";

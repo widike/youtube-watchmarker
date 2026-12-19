@@ -1,8 +1,6 @@
 import { runAfter } from "../shared/async-queue.js";
 import { isValidVideoId, isValidVideoTitle } from "../shared/validation.js";
 import { normalizeVideoTitle } from "../shared/text-utils.js";
-import { mergeVideo } from "./history-records.js";
-import { mergeSourceVideo } from "./history-source.js";
 
 const positiveInteger = (value) =>
   Number.isFinite(Number(value)) && Number(value) >= 1
@@ -26,13 +24,6 @@ export class VideoRecordStore {
     });
     this.writes.set(videoId, result);
     return result;
-  }
-
-  selectTitle(existingTitle = "", sourceTitle = "") {
-    const existing = normalizeVideoTitle(existingTitle);
-    const source = normalizeVideoTitle(sourceTitle);
-    if (isValidVideoTitle(source)) return source;
-    return existing;
   }
 
   async lookup(videoId) {
@@ -61,42 +52,20 @@ export class VideoRecordStore {
   }
 
   savePlayback(videoId, title, playbackId, metadata) {
+    const normalized = normalizeVideoTitle(title);
     return this.serialize(videoId, () =>
       this.provider.recordPlayback(
         videoId,
-        this.selectTitle("", title),
+        isValidVideoTitle(normalized) ? normalized : "",
         playbackId,
         metadata,
       ),
     );
   }
 
-  upsertSourceVideo(source, { createOnly = false } = {}) {
-    return this.serialize(source.strIdent, async () => {
-      const existing = await this.provider.getVideo(source.strIdent, {
-        includeDeleted: true,
-      });
-      const sourceTimestamp = timestampOf(source.intTimestamp);
-      // Likes supply membership, not a watch date. An existing video is
-      // already covered, including tombstones and separately tracked plays.
-      if (existing && (createOnly || !sourceTimestamp))
-        return { status: "skipped" };
-      const strTitle = this.selectTitle(existing?.strTitle, source.strTitle);
-      const video = mergeSourceVideo(
-        existing ? { ...existing, strTitle } : null,
-        {
-          ...source,
-          intTimestamp: sourceTimestamp || 0,
-          strTitle,
-        },
-      );
-      if (
-        existing &&
-        JSON.stringify(video) === JSON.stringify(mergeVideo(null, existing))
-      )
-        return { status: "skipped" };
-      await this.provider.putVideo(video);
-      return { status: existing ? "updated" : "created", video };
-    });
+  upsertSourceVideo(source, options) {
+    return this.serialize(source.strIdent, () =>
+      this.provider.putVideo(source, options),
+    );
   }
 }

@@ -1,3 +1,4 @@
+import { readRequest } from "../shared/indexeddb.js";
 import { DATABASE } from "../shared/constants.js";
 import {
   mergeVideo,
@@ -85,73 +86,58 @@ export function transactionDone(transaction, getAbortReason = () => null) {
   });
 }
 
-export function readRequest(request) {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
 // A watch and its upload obligation are committed in the SAME transaction,
 // even before cloud setup or during network/auth failures.
-export async function saveVideos(
-  db,
-  videos,
-  { pending = true, source = false } = {},
-) {
+export async function saveVideos(db, videos, { pending = true, source } = {}) {
   const incomingVideos = mergeVideoData(videos);
-  let changed = 0;
   const tx = db.transaction(
     [DATABASE.STORE_NAME, OUTBOX_STORE, EVENT_STORE],
     "readwrite",
-    {
-      durability: "strict",
-    },
+    { durability: "strict" },
   );
-  const done = transactionDone(tx);
+  let failure;
+  const done = transactionDone(tx, () => failure);
   const history = tx.objectStore(DATABASE.STORE_NAME);
+  const events = tx.objectStore(EVENT_STORE).index("strIdent");
   const outbox = tx.objectStore(OUTBOX_STORE);
-  for (const incoming of incomingVideos) {
-    const request = history.get(incoming.strIdent);
-    request.onsuccess = () => {
-      try {
-        videoEvents(tx, incoming.strIdent, (watchEvents) => {
-          try {
-            const previous = request.result
-              ? { ...request.result, watchEvents }
-              : null;
-            const video = (source ? mergeSourceVideo : mergeVideo)(
-              previous,
-              incoming,
-            );
-            // Imports can overlap a live play, and downloads can echo an
-            // upload. Compare inside the transaction so concurrent edits win.
-            // Outbox repair still needs to enqueue unchanged local records.
-            if (
-              (source || !pending) &&
-              previous &&
-              JSON.stringify(normalizeVideo(previous)) === JSON.stringify(video)
-            )
-              return;
-            putEventVideo(tx, video);
-            changed++;
-            if (pending)
-              outbox.put({
-                strIdent: video.strIdent,
-                revision: crypto.randomUUID(),
-                video,
-              });
-          } catch {
-            tx.abort();
-          }
-        });
-      } catch (_error) {
-        tx.abort();
-      }
-    };
+  let changed = 0;
+  let created = 0;
+  async function save(incoming) {
+    const { strIdent } = incoming;
+    const summary = await readRequest(history.get(strIdent));
+    if (summary && source?.createOnly) return;
+    const previous = summary
+      ? { ...summary, watchEvents: await readRequest(events.getAll(strIdent)) }
+      : null;
+    const video = source
+      ? mergeSourceVideo(previous, incoming, source)
+      : mergeVideo(previous, incoming);
+    // Outbox repair must enqueue even unchanged local records.
+    if (
+      (source || !pending) &&
+      previous &&
+      JSON.stringify(normalizeVideo(previous)) === JSON.stringify(video)
+    )
+      return;
+    putEventVideo(tx, video);
+    changed++;
+    if (!previous) created++;
+    if (pending) outbox.put({ strIdent, revision: crypto.randomUUID(), video });
+  }
+  try {
+    // Limit outstanding requests while keeping the entire import atomic.
+    for (let start = 0; start < incomingVideos.length; start += 500)
+      await Promise.all(incomingVideos.slice(start, start + 500).map(save));
+  } catch (error) {
+    failure = error;
+    try {
+      tx.abort();
+    } catch {
+      // A failed IndexedDB request may already have aborted the transaction.
+    }
   }
   await done;
-  return changed;
+  return { changed, created };
 }
 
 export async function pendingVideos(db, limit = 100) {

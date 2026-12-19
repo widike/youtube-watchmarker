@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { queryHistory } from "../extension/history/history-query.js";
-import { historyDay, escapeHtml } from "../extension/ui/history-library.js";
+import { escape as escapeHtml } from "../extension/ui/statistics-format.js";
+import { historyDay } from "../extension/ui/history-library.js";
 
 const now = new Date(2026, 10, 1, 12).getTime();
 const today = new Date(2026, 10, 1).getTime();
@@ -92,5 +93,27 @@ test("missing dates do not become January 1970 and imported titles are escaped",
   assert.equal(
     escapeHtml('<img src=x onerror="alert(1)">'),
     "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;",
+  );
+});
+
+test("bounded library filters exclude future timestamps while all history retains them", () => {
+  const future = [{ strIdent: "abcdefghijk", intTimestamp: now + 1 }];
+  for (const period of ["today", "week", "month"])
+    assert.equal(queryHistory(future, { period, now }).length, 0);
+  assert.deepEqual(queryHistory(future, { now }), future);
+});
+
+test("title ordering preserves locale rules and uses the latest watch to break ties", () => {
+  const rows = ["Übung", "übung", "Z", "Äpfel", "apfel", "A"].map(
+    (strTitle, index) => ({ strTitle, intTimestamp: index + 1 }),
+  );
+  assert.deepEqual(
+    queryHistory(rows, { sort: "title" }),
+    [...rows].sort(
+      (a, b) =>
+        a.strTitle.localeCompare(b.strTitle, undefined, {
+          sensitivity: "base",
+        }) || b.intTimestamp - a.intTimestamp,
+    ),
   );
 });

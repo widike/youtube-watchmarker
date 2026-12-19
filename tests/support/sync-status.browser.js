@@ -105,14 +105,46 @@ export async function verifySyncStates(fixture, assert) {
     );
     const sync = new SyncController({
       elements,
-      client: { sendMessage: async () => ({ success: true }) },
+      client: {
+        sendMessage: async () => ({ success: true, configured: false }),
+      },
       onDataChanged: async () => {},
       refreshSearch: async () => {},
       invalidateSources: () => {},
     });
     await sync.syncProviders();
     assert(
-      label() === "Cloud connected" && detail().includes("Up to date"),
+      label() === "Not connected",
+      "A local-only sync claimed a cloud backup",
+    );
+    let failure;
+    sync.feedback = { error: (message) => (failure = message) };
+    sync.client.sendMessage = async ({ action }) => ({
+      success: action !== "youtube-synchronize",
+      configured: false,
+    });
+    await sync.syncAll();
+    assert(
+      failure?.includes("YouTube history: failed"),
+      "Sync all hid a failed source",
+    );
+    const lastSuccess = new Date(2025, 0, 1, 11, 45).getTime();
+    sync.client.sendMessage = async () => ({
+      success: true,
+      configured: true,
+      lastSuccess,
+    });
+    await sync.syncProviders();
+    assert(
+      label() === "Cloud connected" &&
+        detail().includes(
+          new Date(lastSuccess).toLocaleString([], {
+            month: "short",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        ),
       "Manual sync removed the connection status structure",
     );
     const calls = [];
@@ -128,7 +160,11 @@ export async function verifySyncStates(fixture, assert) {
           "Continuation restarted completed downloads",
         );
       }
-      return { success: true, inProgress: calls.length === 1 };
+      return {
+        success: true,
+        configured: true,
+        inProgress: calls.length === 1,
+      };
     };
     await sync.syncProviders();
     assert(

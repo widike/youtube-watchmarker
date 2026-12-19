@@ -1,3 +1,4 @@
+import { sourceProvider } from "./memory-history.js";
 import { YoutubeManager } from "../../extension/sources/bg-youtube.js";
 
 export const likedVideo = (id, title = "Liked video") => ({
@@ -74,13 +75,7 @@ export function setupLikedSync(t, html, pages = {}, existing = []) {
   t.after(() => {
     globalThis.chrome = oldChrome;
   });
-  const provider = {
-    getVideo: async (id) => records.get(id),
-    putVideo: async (v) => {
-      records.set(v.strIdent, v);
-      writes.push(v);
-    },
-  };
+  const provider = sourceProvider(records, writes);
   const manager = new YoutubeManager(provider);
   return { manager, provider, records, requests, writes };
 }

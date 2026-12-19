@@ -101,3 +101,21 @@ test("German calendar dates and yesterday survive both clock changes", () => {
     else process.env.TZ = previous;
   }
 });
+
+test("relative and yearless history dates stay in the past across New Year", () => {
+  const now = new Date(2026, 0, 1, 13);
+  assert.equal(
+    parseYouTubeDateText("Vorgestern", now),
+    new Date(2025, 11, 30).getTime(),
+  );
+  assert.equal(
+    parseYouTubeDateText("Watched yesterday", now),
+    new Date(2025, 11, 31).getTime(),
+  );
+  for (const label of ["January 2", "2. Januar"])
+    assert.equal(
+      parseYouTubeDateText(label, now),
+      new Date(2025, 0, 2).getTime(),
+    );
+  assert.equal(parseYouTubeDateText("February 31, 2026", now), null);
+});
