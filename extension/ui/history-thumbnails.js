@@ -1,3 +1,63 @@
+import { youtubePreviewUrl } from "../sources/youtube-preview.js";
+
+export function bindThumbnailPreviews(canvas) {
+  let active;
+  function stop() {
+    active?.abort();
+    active = null;
+  }
+
+  function enter({ target, pointerType }) {
+    if (
+      pointerType === "touch" ||
+      !target.matches(
+        '[data-view="grid"] a.video-link, [data-view="list"] .video-thumbnail',
+      ) ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    const link = target.closest("a.video-link");
+    const thumbnail = link.querySelector(".video-thumbnail");
+    const videoId = new URL(link.href).searchParams.get("v");
+    stop();
+    active = new AbortController();
+    const { signal } = active;
+    target.addEventListener("pointerleave", stop, { signal });
+    const preview = new Image();
+    preview.alt = "";
+    preview.className = "video-preview";
+    preview.referrerPolicy = "no-referrer";
+    const timer = setTimeout(async () => {
+      if (!thumbnail.isConnected) return;
+      try {
+        const url =
+          thumbnail.dataset.preview ||
+          (await youtubePreviewUrl(videoId, signal));
+        if (!url || signal.aborted || !thumbnail.isConnected) return;
+        preview.src = url;
+        await preview.decode();
+        if (signal.aborted || !thumbnail.isConnected) return;
+        thumbnail.dataset.preview = url;
+        thumbnail.append(preview);
+      } catch {
+        // Missing or expired previews leave the original still in place.
+        if (!signal.aborted) delete thumbnail.dataset.preview;
+      }
+    }, 250);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      preview.remove();
+      preview.removeAttribute("src");
+    });
+  }
+
+  canvas.addEventListener("pointerenter", enter, true);
+  return () => {
+    stop();
+    canvas.removeEventListener("pointerenter", enter, true);
+  };
+}
+
 // Only images near the scroll viewport receive a URL. Pagination bounds the
 // number of cards; this bounds thumbnail requests within each loaded page.
 export function observeThumbnails(container, { root = null } = {}) {

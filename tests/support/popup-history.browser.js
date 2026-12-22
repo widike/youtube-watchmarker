@@ -1,3 +1,5 @@
+import { verifyHover } from "./history-hover.browser.js";
+
 export async function verifyPreview(popup, assert, waitFor) {
   await waitFor(
     () => popup.querySelector(".video-thumbnail img[src]"),
@@ -44,6 +46,7 @@ export async function verifyPreview(popup, assert, waitFor) {
     () => popup.querySelector("img")?.naturalWidth > 0,
     "Thumbnail never loaded",
   );
+  await verifyHover(popup, assert, waitFor);
 }
 
 export function verifyPopupHistory(popup, assert) {

@@ -194,6 +194,9 @@
     line-height: 1.35;
     color: #fff;
   }
+  [data-view="grid"] .video-link:has(.video-preview) .video-copy {
+    opacity: 0;
+  }
   [data-view="grid"] .video-link:has(.video-plays) {
     display: flex;
     align-items: stretch;

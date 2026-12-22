@@ -428,7 +428,9 @@ access, expired and consumed codes, and repeat setup in a disposable database.
 
 - **No Analytics**: The extension has no analytics or telemetry. Optional sync
   sends history to your Supabase project; visible thumbnails request images from
-  YouTube's image CDN.
+  YouTube's image CDN. Hovering over a history thumbnail in the library or
+  popup looks up the video ID on YouTube without cookies to get its animated
+  preview, when available.
 - **Blocked Video Details**: Opening the blocked list in YouTube Tweaks looks
   up channel names and missing titles on YouTube. These requests send the
   blocked video IDs without YouTube cookies.

@@ -14,7 +14,10 @@ import {
   emptyHistoryMarkup,
 } from "./history-library.js";
 import { escape as escapeHtml } from "./statistics-format.js";
-import { observeThumbnails } from "./history-thumbnails.js";
+import {
+  bindThumbnailPreviews,
+  observeThumbnails,
+} from "./history-thumbnails.js";
 
 // The same adapter supports the popup's scroll region and the library window.
 export class HistoryVirtualList {
@@ -27,6 +30,7 @@ export class HistoryVirtualList {
       '<div class="history-empty-state"></div><div class="history-virtual-canvas"></div><div class="history-load-state" role="status" aria-live="polite"></div>';
     this.empty = container.querySelector(".history-empty-state");
     this.canvas = container.querySelector(".history-virtual-canvas");
+    this.unbindPreviews = bindThumbnailPreviews(this.canvas);
     this.footer = container.querySelector(".history-load-state");
     this.onClick = (event) => {
       const button = event.target.closest("button");
@@ -259,7 +263,8 @@ export class HistoryVirtualList {
       if (node.markup !== html) {
         // A popup row keeps its entry key while playback details arrive.
         const updating = this.root && node.markup && row.videos;
-        const image = updating && node.querySelector("img[src]");
+        const image =
+          updating && node.querySelector("img[src]:not(.video-preview)");
         const focused = updating && node.querySelector(".video-link:focus");
         node.innerHTML = html;
         if (image) node.querySelector("img")?.replaceWith(image);
@@ -315,6 +320,7 @@ export class HistoryVirtualList {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.frame);
+    this.unbindPreviews();
     this.thumbnails?.disconnect();
     this.intersection.disconnect();
     this.resize.disconnect();

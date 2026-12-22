@@ -35,6 +35,7 @@ const loaded = () =>
     .at(-1)?.offset || 0;
 import { verifyPopupHistory, verifyPreview } from "./popup-history.browser.js";
 import { verifyGroupedHistory } from "./history-day-groups.browser.js";
+import { verifyHover } from "./history-hover.browser.js";
 import * as syncView from "./history-sync-view.browser.js";
 let popupMetadata;
 
@@ -210,23 +211,22 @@ try {
       link.querySelector(".video-meta").innerHTML === popupMetadata,
       "Popup and options history show different per-video statistics",
     );
-    const thumb = link.querySelector(".video-thumbnail");
+    const thumb = link
+      .querySelector(".video-thumbnail")
+      .getBoundingClientRect();
+    const card = link.getBoundingClientRect();
     assert(
-      Math.abs(
-        link.getBoundingClientRect().width -
-          thumb.getBoundingClientRect().width,
-      ) < 1,
+      Math.abs(card.width - thumb.width) < 1,
       "Thumbnail does not fill the grid card",
     );
     assert(
-      Math.abs(
-        link.getBoundingClientRect().height -
-          thumb.getBoundingClientRect().height,
-      ) < 1,
+      Math.abs(card.height - thumb.height) < 1,
       "Grid card retains space below the thumbnail",
     );
+    await verifyHover(library, assert, waitFor);
     document.querySelector('[data-history-view="list"]').click();
     await waitFor(() => !controller.library.pendingAnchor);
+    await verifyHover(library, assert, waitFor);
     assert(
       !document.getElementById("history-page-size"),
       "Page-size control remains",

@@ -149,6 +149,7 @@
   }
   .popup .video-link:has(.video-thumbnail) .video-duration {
     position: absolute;
+    pointer-events: none;
     top: 6px;
     left: 6px;
     padding: 1px 4px;
